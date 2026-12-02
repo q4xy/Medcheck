@@ -82,25 +82,26 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     transition: background-color 120ms ease;
   }
   .original {
-    background: #000000;
+    background: #03120A;
     border-bottom: 1px solid #18181C;
   }
   .counterfeit {
-    background: #000000;
+    background: #140404;
   }
-  .original.flash { background: #111111; }
-  .counterfeit.flash { background: #111111; }
+  .original.flash { background: #0A2E1B; }
+  .counterfeit.flash { background: #300A0A; }
   .label {
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 3px;
-    font-size: 12px;
-    font-weight: 500;
+    font-size: 9px;
+    font-weight: 400;
     letter-spacing: 0.5px;
     line-height: 1;
   }
-  .original .label, .counterfeit .label { color: #FFFFFF; }
+  .original .label { color: #3E5447; }
+  .counterfeit .label { color: #543E3E; }
   .status-dot {
     min-width: 8px;
     height: 8px;
@@ -108,7 +109,7 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
     align-items: center;
     justify-content: center;
     color: inherit;
-    font-size: 9px;
+    font-size: 8px;
     line-height: 9px;
     letter-spacing: 0;
   }
@@ -117,10 +118,10 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
 <body>
   <div class="split">
     <div class="half original" data-choice="O" role="button" aria-label="Original">
-      <div class="label">O<span class="status-dot">·</span></div>
+      <div class="label">o<span class="status-dot">·</span></div>
     </div>
     <div class="half counterfeit" data-choice="C" role="button" aria-label="Counterfeit">
-      <div class="label">C<span class="status-dot">·</span></div>
+      <div class="label">c<span class="status-dot">·</span></div>
     </div>
   </div>
 <script>

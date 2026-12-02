@@ -21,6 +21,7 @@ import calendar
 import io
 import sqlite3
 import shutil
+import traceback
 from datetime import datetime
 from typing import Dict, Any, List, Optional, Tuple
 
@@ -62,7 +63,11 @@ try:
     from rapidocr_onnxruntime import RapidOCR
     RAPIDOCR_AVAILABLE = True
 except ImportError:
-    RAPIDOCR_AVAILABLE = False
+    try:
+        from rapidocr import RapidOCR
+        RAPIDOCR_AVAILABLE = True
+    except ImportError:
+        RAPIDOCR_AVAILABLE = False
 
 try:
     import pytesseract
@@ -1206,13 +1211,16 @@ class TypographyOCREngine:
         self._rapid = None
         self._easy = None
         self._easy_init_attempted = False
+        self._local_error = ""
 
     def _get_rapidocr(self):
         if RAPIDOCR_AVAILABLE and self._rapid is None:
             try:
                 self._rapid = RapidOCR()
             except Exception as e:
-                print(f"[OCR] RapidOCR init error: {e}")
+                self._local_error = f"RapidOCR initialization failed: {type(e).__name__}: {e}"
+                print(f"[OCR] RapidOCR init error: {e}", flush=True)
+                traceback.print_exc()
         return self._rapid
 
     def _get_easyocr(self):
@@ -1234,38 +1242,31 @@ class TypographyOCREngine:
         api_key = (gemini_api_key or GEMINI_API_KEY or "").strip()
         model = (gemini_model or GEMINI_MODEL or "gemini-2.5-flash").strip()
 
-        if not api_key:
-            return {
-                "pillar": "Automated Label & Typography OCR",
-                "status": "UNAVAILABLE",
-                "score": 0.40,
-                "printed_batch": "",
-                "printed_expiry": "",
-                "dosage": "",
-                "license_no": "",
-                "raw_text": "",
-                "mean_confidence": 0.0,
-                "qr_batch_cross_matched": False,
-                "ocr_engine": "gemini",
-                "verdict_text": "Gemini API key not set (enter in Settings or GEMINI_API_KEY)",
-            }
+        ocr_note = ""
+        if api_key:
+            extracted = self._run_gemini_ocr(image, api_key, model)
+            if extracted.get("error"):
+                ocr_note = f"Gemini unavailable ({extracted['error']}); using on-device OCR"
+                extracted = self._read_text_multipass(image)
+                extracted["ocr_engine"] = "local"
+            elif not str(extracted.get("raw_text", "")).strip():
+                ocr_note = "Gemini returned no text; trying on-device OCR"
+                extracted = self._read_text_multipass(image)
+                extracted["ocr_engine"] = "local"
+            else:
+                extracted["ocr_engine"] = f"gemini:{model}"
+        else:
+            ocr_note = "Gemini key not set; using on-device OCR"
+            extracted = self._read_text_multipass(image)
+            extracted["ocr_engine"] = "local"
 
-        extracted = self._run_gemini_ocr(image, api_key, model)
-        if extracted.get("error"):
-            return {
-                "pillar": "Automated Label & Typography OCR",
-                "status": "FAIL",
-                "score": 0.20,
-                "printed_batch": "",
-                "printed_expiry": "",
-                "dosage": "",
-                "license_no": "",
-                "raw_text": "",
-                "mean_confidence": 0.0,
-                "qr_batch_cross_matched": False,
-                "ocr_engine": f"gemini:{model}",
-                "verdict_text": f"Gemini OCR error: {extracted['error']}",
-            }
+        if extracted.get("ocr_error"):
+            ocr_note = f"{ocr_note}; {extracted['ocr_error']}".strip("; ")
+
+        if not extracted.get("raw_text", "").strip() and not (
+            RAPIDOCR_AVAILABLE or PYTESSERACT_AVAILABLE or EASYOCR_AVAILABLE
+        ):
+            ocr_note += " (no local OCR engine installed; run pip install -r requirements.txt)"
 
         raw_text      = extracted.get("raw_text", "")
         printed_batch = extracted.get("batch_no", "")
@@ -1290,7 +1291,15 @@ class TypographyOCREngine:
         if not raw_text.strip():
             status = "FAIL"
             score = 0.25
-            verdict_text = "No printed label text detected — check focus & lighting"
+            verdict_text = "No OCR text returned — see OCR details for the engine error"
+        elif not (printed_batch or printed_exp):
+            status = "UNVERIFIED"
+            score = 0.45
+            verdict_text = "Text was read, but no medicine batch or expiry was found to verify"
+        elif not (qr_batch or qr_expiry):
+            status = "UNVERIFIED"
+            score = 0.45
+            verdict_text = "Text was read, but no QR batch or expiry was available for cross-check"
         elif not batch_matches:
             status = "MISMATCH"
             score = 0.10
@@ -1313,7 +1322,9 @@ class TypographyOCREngine:
             batch_txt = f"Batch {printed_batch} matches QR" if (clean_print and clean_qr) else (
                 f"Batch {printed_batch}" if printed_batch else f"{len(raw_text.splitlines())} lines read"
             )
-            verdict_text = f"Gemini OCR OK ({batch_txt})"
+            verdict_text = f"{extracted.get('ocr_engine', 'OCR')} read ({batch_txt})"
+        if ocr_note:
+            verdict_text = f"{verdict_text} · {ocr_note}"
 
         return {
             "pillar": "Automated Label & Typography OCR",
@@ -1326,7 +1337,7 @@ class TypographyOCREngine:
             "raw_text": raw_text,
             "mean_confidence": round(mean_conf, 3),
             "qr_batch_cross_matched": batch_matches,
-            "ocr_engine": f"gemini:{model}",
+            "ocr_engine": extracted.get("ocr_engine", f"gemini:{model}"),
             "verdict_text": verdict_text,
         }
 
@@ -1341,8 +1352,10 @@ class TypographyOCREngine:
         b64_img = base64.b64encode(buf.getvalue()).decode("ascii")
 
         prompt = (
-            "You are a pharmaceutical packaging OCR engine. Read ALL printed text visible in this "
-            "medicine packaging image accurately without guessing or inventing text. "
+            "You are an OCR engine. Read ALL clearly visible printed text in this image, including "
+            "ordinary letters and words even if the image is not medicine packaging. Transcribe only "
+            "what can actually be seen; do not guess, infer, or describe people or objects. "
+            "If this is medicine packaging, also extract its printed pharmaceutical fields. "
             "Return ONLY a JSON object with keys: "
             "\"raw_text\" (string, exact transcribed text with newlines), "
             "\"batch_no\" (string, printed batch/lot number or empty string), "
@@ -1368,7 +1381,14 @@ class TypographyOCREngine:
         try:
             resp = requests.post(url, json=payload, timeout=25)
             if resp.status_code != 200:
-                return {"error": f"HTTP {resp.status_code}: {resp.text[:160]}"}
+                messages = {
+                    400: "request rejected; check the selected Gemini model",
+                    401: "API key rejected; check the key and GEMINI_API_KEY environment override",
+                    403: "API key lacks Gemini API access; check its project restrictions",
+                    404: "Gemini model not found; check the model name in Settings",
+                    429: "Gemini quota or rate limit reached",
+                }
+                return {"error": f"HTTP {resp.status_code}: {messages.get(resp.status_code, 'Gemini request failed')}"}
             data = resp.json()
             text_out = (
                 data.get("candidates", [{}])[0]
@@ -1377,12 +1397,15 @@ class TypographyOCREngine:
                 .get("text", "")
                 .strip()
             )
+            if not text_out:
+                return {"error": "Gemini returned an empty OCR response"}
             # Strip markdown code fences if present
             if text_out.startswith("```"):
                 text_out = re.sub(r'^```(?:json)?\s*|\s*```$', '', text_out, flags=re.DOTALL).strip()
             parsed_json = json.loads(text_out) if text_out else {}
         except Exception as exc:
-            return {"error": str(exc)}
+            message = str(exc).replace(api_key, "[redacted]") if api_key else str(exc)
+            return {"error": f"{type(exc).__name__}: {message}"}
 
         raw_text = str(parsed_json.get("raw_text", "") or "").strip()
         fallback = self._parse_label_text(raw_text) if raw_text else {}
@@ -1397,6 +1420,7 @@ class TypographyOCREngine:
         }
 
     def _read_text_multipass(self, image: Image.Image) -> Dict[str, Any]:
+        self._local_error = ""
         rgb = image.convert("RGB")
         # Try 0°, 90°, 270° until clear text lines appear (keeps latency fast on genuine orientation)
         angles = (0, 90, 270)
@@ -1419,7 +1443,7 @@ class TypographyOCREngine:
         raw_text = "\n".join(best_lines).strip()
         mean_conf = float(np.mean(best_confs)) if best_confs else (0.80 if raw_text else 0.0)
         if not raw_text:
-            return {"raw_text": "", "mean_confidence": 0.0}
+            return {"raw_text": "", "mean_confidence": 0.0, "ocr_error": self._local_error}
 
         parsed = self._parse_label_text(raw_text)
         parsed["raw_text"] = raw_text
@@ -1427,20 +1451,62 @@ class TypographyOCREngine:
         return parsed
 
     def _run_ocr_engines(self, image: Image.Image) -> Tuple[List[str], List[float]]:
-        arr_rgb = np.array(image)
+        arr_rgb = np.asarray(image)
+        if arr_rgb.dtype != np.uint8:
+            arr_rgb = np.clip(arr_rgb, 0, 255).astype(np.uint8)
+        if arr_rgb.ndim == 2:
+            arr_rgb = np.repeat(arr_rgb[:, :, None], 3, axis=2)
+        elif arr_rgb.ndim == 3 and arr_rgb.shape[2] == 4:
+            arr_rgb = arr_rgb[:, :, :3]
+        arr_rgb = np.ascontiguousarray(arr_rgb)
 
         # 1. RapidOCR ONNX (fast, accurate on curved/glossy medicine packaging)
         rapid = self._get_rapidocr()
         if rapid is not None:
             try:
-                res, _ = rapid(arr_rgb)
+                result = rapid(arr_rgb)
+                lines: List[str] = []
+                confs: List[float] = []
+                res = None
+
+                if hasattr(result, "txts"):
+                    lines = [str(text).strip() for text in (getattr(result, "txts", ()) or ()) if str(text).strip()]
+                    confs = []
+                    for score in (getattr(result, "scores", ()) or ()):
+                        try:
+                            confs.append(float(score))
+                        except (TypeError, ValueError):
+                            confs.append(0.0)
+                elif isinstance(result, tuple):
+                    res = result[0] if result else None
+                else:
+                    res = result
+
                 if res:
-                    lines = [str(item[1]).strip() for item in res if str(item[1]).strip()]
-                    confs = [float(item[2]) for item in res if len(item) > 2]
+                    for item in res:
+                        if not isinstance(item, (list, tuple)) or len(item) < 2:
+                            continue
+                        text_value = item[1]
+                        if hasattr(text_value, "__iter__") and not isinstance(text_value, str):
+                            try:
+                                text_value = str(text_value)
+                            except Exception:
+                                continue
+                        text = str(text_value).strip()
+                        if not text:
+                            continue
+                        lines.append(text)
+                        if len(item) > 2:
+                            try:
+                                confs.append(float(item[2]))
+                            except (TypeError, ValueError):
+                                confs.append(0.0)
                     if lines:
                         return lines, confs
             except Exception as e:
-                print(f"[OCR] RapidOCR error: {e}")
+                self._local_error = f"RapidOCR failed: {type(e).__name__}: {e}"
+                print(f"[OCR] RapidOCR error: {type(e).__name__}: {e}", flush=True)
+                traceback.print_exc()
 
         # 2. Tesseract fallback
         if PYTESSERACT_AVAILABLE:
@@ -1462,6 +1528,7 @@ class TypographyOCREngine:
                 if words:
                     return [" ".join(words)], confs
             except Exception as e:
+                self._local_error = f"Tesseract failed: {type(e).__name__}: {e}"
                 print(f"[OCR] pytesseract error: {e}")
 
         # 3. EasyOCR fallback
@@ -1474,6 +1541,7 @@ class TypographyOCREngine:
                     confs = [float(r[2]) for r in res]
                     return lines, confs
             except Exception as e:
+                self._local_error = f"EasyOCR failed: {type(e).__name__}: {e}"
                 print(f"[OCR] EasyOCR error: {e}")
 
         return [], []

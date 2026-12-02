@@ -31,10 +31,11 @@ from urllib.parse import urlsplit
 # PyQt6 imports
 from PyQt6.QtCore import (
     Qt, QSize, QTimer, QPropertyAnimation, QEasingCurve, QRect,
-    QThread, pyqtSignal, QByteArray, QBuffer, QIODevice, pyqtProperty
+    QThread, pyqtSignal, QByteArray, QBuffer, QIODevice, pyqtProperty, QObject
 )
 from PyQt6.QtGui import (
-    QFont, QColor, QPixmap, QImage, QPainter, QPen, QBrush, QKeySequence, QShortcut, QConicalGradient
+    QFont, QColor, QPixmap, QImage, QPainter, QPen, QBrush, QKeySequence, QShortcut, QConicalGradient,
+    QGuiApplication
 )
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QPushButton, QLabel,
@@ -466,9 +467,9 @@ class CameraPreviewLabel(QLabel):
         self._scan_timer.setInterval(24)
         self._scan_timer.timeout.connect(self._advance_sweep)
 
-    def set_frame(self, image: QImage) -> None:
+    def set_frame(self, image: QImage, fast: bool = False) -> None:
         self._source_frame = image.copy()
-        self._render_frame()
+        self._render_frame(fast=fast)
 
     def set_scan_active(self, active: bool) -> None:
         self._scan_active = active
@@ -480,13 +481,13 @@ class CameraPreviewLabel(QLabel):
             self._scan_timer.stop()
         self.update()
 
-    def _render_frame(self) -> None:
+    def _render_frame(self, fast: bool = False) -> None:
         if self._source_frame.isNull():
             return
         scaled = self._source_frame.scaled(
             max(1, self.width()), max(1, self.height()),
             Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-            Qt.TransformationMode.SmoothTransformation,
+            Qt.TransformationMode.FastTransformation if fast else Qt.TransformationMode.SmoothTransformation,
         )
         self.setPixmap(QPixmap.fromImage(scaled))
 
@@ -640,6 +641,8 @@ class CameraThread(QThread):
         self.pi_camera = None
         self.cv_cap = None
         self.source_mode = "NO CAM"
+        self._latest_bgr_frame = None
+        self._cv_capture_thread = None
 
         self._latest_live_qimg: Optional[QImage] = None
         self._loaded_white_qimg: Optional[QImage] = None
@@ -725,7 +728,30 @@ class CameraThread(QThread):
     def stop_camera(self) -> None:
         with self.mutex:
             self.running = False
+        if self._cv_capture_thread is not None:
+            self._cv_capture_thread.join(timeout=1.5)
         self.wait(1500)
+
+    def get_latest_bgr_frame(self):
+        with self.mutex:
+            return None if self._latest_bgr_frame is None else self._latest_bgr_frame.copy()
+
+    def _cv_capture_loop(self) -> None:
+        while True:
+            with self.mutex:
+                if not self.running:
+                    break
+                cap = self.cv_cap
+                loaded = self._loaded_white_qimg
+            if loaded is not None or cap is None or not cap.isOpened():
+                time.sleep(0.01)
+                continue
+            ret, bgr = cap.read()
+            if ret and bgr is not None:
+                with self.mutex:
+                    self._latest_bgr_frame = bgr
+            else:
+                time.sleep(0.005)
 
     def _init_hardware_camera(self) -> None:
         if PI_AVAILABLE:
@@ -747,14 +773,35 @@ class CameraThread(QThread):
 
         if CV2_AVAILABLE:
             try:
-                backend = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY
-                cap = cv2.VideoCapture(0, backend)
+                if sys.platform.startswith("linux"):
+                    cap = cv2.VideoCapture(0, cv2.CAP_V4L2)
+                    if cap is None or not cap.isOpened():
+                        if cap is not None:
+                            cap.release()
+                        cap = cv2.VideoCapture(0)
+                else:
+                    backend = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY
+                    cap = cv2.VideoCapture(0, backend)
                 if cap is not None and cap.isOpened():
+                    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+                    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+                    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+                    cap.set(cv2.CAP_PROP_FPS, 30)
+                    try:
+                        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                    except Exception:
+                        pass
                     ret, _ = cap.read()
                     if ret:
                         self.cv_cap = cap
                         self.source_mode = "WEBCAM"
                         self.source_changed.emit(self.source_mode)
+                        self._cv_capture_thread = threading.Thread(
+                            target=self._cv_capture_loop,
+                            name="medcheck-cv-capture",
+                            daemon=True,
+                        )
+                        self._cv_capture_thread.start()
                         return
                     cap.release()
             except Exception as e:
@@ -804,20 +851,7 @@ class CameraThread(QThread):
                     time.sleep(0.1)
                 time.sleep(0.04)
             elif self.cv_cap is not None:
-                try:
-                    ret, bgr = self.cv_cap.read()
-                    if ret and bgr is not None:
-                        rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-                        h, w, ch = rgb.shape
-                        qimg = QImage(
-                            rgb.data, w, h, ch * w, QImage.Format.Format_RGB888
-                        ).copy()
-                        with self.mutex:
-                            self._latest_live_qimg = qimg
-                        self.frame_ready.emit(qimg)
-                except Exception:
-                    time.sleep(0.1)
-                time.sleep(0.04)
+                time.sleep(0.025)
             else:
                 time.sleep(0.25)
 
@@ -1389,7 +1423,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("Medcheck Pi — Counterfeit Medicine Detector")
         self.resize(SCREEN_WIDTH, SCREEN_HEIGHT)
-        self.setMinimumSize(480, 320)
+        self.setMinimumSize(0, 0)
 
         # Core managers & real verification engine
         self.settings        = AppSettings()
@@ -1460,9 +1494,15 @@ class MainWindow(QMainWindow):
         self.apply_theme(self.settings.get_theme())
         self.update_check_badges()
 
+        # 25 ms live-preview timer: decode/emit newest frame only, no CV/OCR in live mode
+        self._camera_preview_timer = QTimer(self)
+        self._camera_preview_timer.setInterval(25)
+        self._camera_preview_timer.timeout.connect(self._refresh_camera_preview)
+
         # Start threads
         self.ai_thread.start()
         self.camera_thread.start_camera()
+        self._camera_preview_timer.start()
         if SPEECH_RECOGNITION_AVAILABLE and self.voice_thread.microphone is not None:
             self.voice_thread.start()
 
@@ -1532,11 +1572,11 @@ class MainWindow(QMainWindow):
         ):
             badge.setMinimumWidth(0)
             badge.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-            badge.setFixedHeight(20 if compact else 26)
+            badge.setFixedHeight(16 if compact else 26)
             badge.setStyleSheet(
                 f"color:{color};background-color:#0A0A0D;border:1px solid {color};"
                 f"border-radius:{10 if compact else 13}px;padding:0px 8px;"
-                f"font-size:{8 if compact else 10}px;font-weight:700;"
+                f"font-size:{7.5 if compact else 10}px;font-weight:700;"
             )
 
     # ─── Screen 0: Main Scanner ───────────────────────────────────────────────
@@ -1544,8 +1584,8 @@ class MainWindow(QMainWindow):
         screen = QWidget()
         root = QVBoxLayout(screen)
         self.main_layout = root
-        root.setContentsMargins(6, 6, 6, 6)
-        root.setSpacing(6)
+        root.setContentsMargins(4, 4, 4, 4)
+        root.setSpacing(4)
 
         # Compact two-tier status header and Python-style navigation tabs.
         hdr = QHBoxLayout()
@@ -1577,7 +1617,7 @@ class MainWindow(QMainWindow):
             badge.setStyleSheet("font-size: 8px; font-weight: 700; padding: 2px 6px;")
         self.status_header = QWidget()
         self.status_header.setLayout(hdr)
-        self.status_header.setFixedHeight(20)
+        self.status_header.setFixedHeight(22)
         root.addWidget(self.status_header)
 
         tab_bar = QWidget()
@@ -1586,7 +1626,7 @@ class MainWindow(QMainWindow):
         tab_bar.setStyleSheet("background:transparent;border:none;")
         tabs = QHBoxLayout(tab_bar)
         tabs.setContentsMargins(0, 0, 0, 0)
-        tabs.setSpacing(6)
+        tabs.setSpacing(4)
         self.main_tabs = {}
         tab_items = [
             ("History", lambda: (self.refresh_history(), self.stacked_widget.setCurrentIndex(4))),
@@ -1614,7 +1654,7 @@ class MainWindow(QMainWindow):
         cam_card.setObjectName("cameraPreviewCard")
         cam_card.setProperty("card", True)
         cam_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        cam_card.setMinimumSize(160, 120)
+        cam_card.setMinimumSize(0, 0)
         cam_card.setStyleSheet(
             "background-color: #0A0A0D; border: 1px solid #27272F; border-radius: 12px;"
         )
@@ -1631,11 +1671,11 @@ class MainWindow(QMainWindow):
 
         right = QVBoxLayout()
         right.setContentsMargins(0, 0, 0, 0)
-        right.setSpacing(6)
+        right.setSpacing(4)
 
         self.scan_button = QPushButton("▶ 5-POINT SCAN")
         self.scan_button.setProperty("role", "scan")
-        self.scan_button.setFixedHeight(50)
+        self.scan_button.setFixedHeight(82)
         self.scan_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.scan_button.clicked.connect(self.start_scan)
         self.btn_uv_pair = QPushButton("✦  + UV")
@@ -1657,20 +1697,24 @@ class MainWindow(QMainWindow):
         self.pilot_buttons = [self.btn_uv_pair, self.btn_load_img, self.btn_enroll_ref, self.btn_live_cam]
         right.addWidget(self.scan_button)
         for button in self.pilot_buttons[:3]:
-            button.setFixedHeight(36)
+            button.setFixedHeight(54)
             button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             right.addWidget(button)
         right.addWidget(self.btn_live_cam)
-        right.addStretch(1)
         right_widget = QWidget()
         right_widget.setLayout(right)
         self.right_widget = right_widget
-        right_widget.setFixedWidth(130)
+        right_widget.setFixedWidth(172)
         right_widget.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
         cockpit.addWidget(right_widget)
 
         root.addLayout(cockpit, 1)
         self.check_labels: Dict[str, QLabel] = {}
+        for widget_type in (QPushButton, QLabel, QFrame):
+            for widget in screen.findChildren(widget_type):
+                widget.setMinimumSize(0, 0)
+        for layout in (hdr, tabs, cockpit, right):
+            layout.setContentsMargins(0, 0, 0, 0)
 
         self.stacked_widget.addWidget(screen)
 
@@ -1688,17 +1732,17 @@ class MainWindow(QMainWindow):
     def _apply_responsive_layout(self) -> None:
         compact = self.width() <= 640 or self.height() <= 420
         if hasattr(self, "right_widget"):
-            margin = 6 if compact else 12
+            margin = 4 if compact else 12
             self.main_layout.setContentsMargins(margin, margin, margin, margin)
-            self.main_layout.setSpacing(6 if compact else 10)
-            self.right_widget.setFixedWidth(130 if compact else 240)
+            self.main_layout.setSpacing(4 if compact else 10)
+            self.right_widget.setFixedWidth(172 if compact else 240)
             self.scan_button.setText("▶ 5-POINT SCAN")
-            self.scan_button.setFixedHeight(50 if compact else 88)
-            self.status_header.setFixedHeight(20 if compact else 26)
+            self.scan_button.setFixedHeight(82 if compact else 115)
+            self.status_header.setFixedHeight(22 if compact else 26)
             for badge in (self.backend_badge, self.cam_badge, self.network_indicator):
-                badge.setFixedHeight(20 if compact else 26)
+                badge.setFixedHeight(16 if compact else 26)
             self.tab_bar.setFixedHeight(26 if compact else 36)
-            title_size = 11 if compact else 17
+            title_size = 10 if compact else 17
             self.title_label.setFont(QFont("DejaVu Sans", title_size, QFont.Weight.Bold))
             self.title_label.setStyleSheet(f"color:#00D4FF;font-size:{title_size}px;font-weight:800;letter-spacing:0.5px;")
             font_size = 11 if compact else 15
@@ -1711,23 +1755,23 @@ class MainWindow(QMainWindow):
                 "QPushButton:disabled{background:#0369A1;color:#FFFFFF;border:2px solid #7DD3FC;}"
             )
             for button in self.pilot_buttons:
-                button.setFixedHeight(36 if compact else 58)
-                button.setFont(QFont("DejaVu Sans", 8 if compact else 13, QFont.Weight.DemiBold))
+                button.setFixedHeight(54 if compact else 76)
+                button.setFont(QFont("DejaVu Sans", 9.5 if compact else 13, QFont.Weight.DemiBold))
                 button.setStyleSheet(
                     f"QPushButton{{background-color:#141418;color:#FFFFFF;border:1px solid #2E2E36;"
                     f"border-radius:11px;padding:0px 8px;font-family:'DejaVu Sans';"
-                    f"font-size:{10 if compact else 13}px;font-weight:600;}}"
+                    f"font-size:{9.5 if compact else 13}px;font-weight:600;}}"
                     "QPushButton:hover,QPushButton:pressed{background-color:#1F1F26;border:1px solid #00B4D8;}"
                 )
             tabs_layout = self.tab_bar.layout()
-            tabs_layout.setSpacing(6 if compact else 10)
+            tabs_layout.setSpacing(4 if compact else 10)
             for button in self.main_tabs.values():
-                button.setFont(QFont("DejaVu Sans", 9 if compact else 13, QFont.Weight.DemiBold))
+                button.setFont(QFont("DejaVu Sans", 8.5 if compact else 13, QFont.Weight.DemiBold))
                 button.setFixedHeight(26 if compact else 36)
                 button.setStyleSheet(
                     f"QPushButton{{background-color:#141418;color:#F4F4F6;border:1px solid #2E2E36;"
                     f"border-radius:13px;padding:0px 4px;font-family:'DejaVu Sans';"
-                    f"font-size:{9 if compact else 13}px;font-weight:600;}}"
+                    f"font-size:{8.5 if compact else 13}px;font-weight:600;}}"
                     "QPushButton:hover,QPushButton:pressed{background-color:#1F1F26;border:1px solid #00B4D8;}"
                 )
         if compact != self._compact_mode:
@@ -2512,6 +2556,19 @@ class MainWindow(QMainWindow):
             return
         self.preview_label.set_frame(image)
 
+    def _refresh_camera_preview(self) -> None:
+        if self._scan_in_progress or self.camera_thread.has_loaded_image():
+            return
+        bgr = self.camera_thread.get_latest_bgr_frame()
+        if bgr is None:
+            return
+        rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+        h, w, ch = rgb.shape
+        qimg = QImage(rgb.data, w, h, ch * w, QImage.Format.Format_RGB888).copy()
+        with self.camera_thread.mutex:
+            self.camera_thread._latest_live_qimg = qimg
+        self.preview_label.set_frame(qimg, fast=True)
+
     def load_packaging_image_dialog(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
             self, "Select Medicine Packaging Photo", "",
@@ -3254,8 +3311,21 @@ class MainWindow(QMainWindow):
             lbl.setText(text)
             lbl.setStyleSheet(f'color: {color}; font-weight: bold;')
 
+    def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key.Key_Escape:
+            self.close()
+            QApplication.quit()
+            return
+        super().keyPressEvent(event)
+
     def closeEvent(self, event) -> None:
         self._batch_cancel = True
+        try:
+            preview_timer = getattr(self, "_camera_preview_timer", None)
+            if preview_timer is not None:
+                preview_timer.stop()
+        except Exception:
+            pass
         self.dashboard.stop()
         self.camera_thread.stop_camera()
         self.ai_thread.stop()
@@ -3277,16 +3347,33 @@ class MainWindow(QMainWindow):
         event.accept()
 
 
+class EscapeShutdownFilter(QObject):
+    def eventFilter(self, obj, event) -> bool:
+        if event.type() == event.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
+            window = QApplication.activeWindow()
+            if window is not None:
+                window.close()
+            QApplication.quit()
+            return True
+        return super().eventFilter(obj, event)
+
+
 def main():
     app = QApplication(sys.argv)
     settings = AppSettings()
     app.setStyleSheet(build_stylesheet(settings.get_theme()))
+    app.installEventFilter(EscapeShutdownFilter(app))
     window = MainWindow()
-    screen = app.primaryScreen()
-    if screen and screen.availableGeometry().width() <= 800:
+    screen = QGuiApplication.primaryScreen()
+    if screen:
+        geometry = screen.geometry()
+        is_compact = geometry.width() <= 640 or geometry.height() <= 420
+    else:
+        is_compact = False
+    if is_compact:
         window.showFullScreen()
     else:
-        window.show()
+        window.showMaximized()
     sys.exit(app.exec())
 
 
