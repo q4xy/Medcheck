@@ -1756,7 +1756,7 @@ class MainWindow(QMainWindow):
             )
             for button in self.pilot_buttons:
                 button.setFixedHeight(54 if compact else 76)
-                button.setFont(QFont("DejaVu Sans", 9.5 if compact else 13, QFont.Weight.DemiBold))
+                button.setFont(QFont("DejaVu Sans", 9 if compact else 13, QFont.Weight.DemiBold))
                 button.setStyleSheet(
                     f"QPushButton{{background-color:#141418;color:#FFFFFF;border:1px solid #2E2E36;"
                     f"border-radius:11px;padding:0px 8px;font-family:'DejaVu Sans';"
@@ -1766,7 +1766,7 @@ class MainWindow(QMainWindow):
             tabs_layout = self.tab_bar.layout()
             tabs_layout.setSpacing(4 if compact else 10)
             for button in self.main_tabs.values():
-                button.setFont(QFont("DejaVu Sans", 8.5 if compact else 13, QFont.Weight.DemiBold))
+                button.setFont(QFont("DejaVu Sans", 8 if compact else 13, QFont.Weight.DemiBold))
                 button.setFixedHeight(26 if compact else 36)
                 button.setStyleSheet(
                     f"QPushButton{{background-color:#141418;color:#F4F4F6;border:1px solid #2E2E36;"
