@@ -1,0 +1,31 @@
+# MedCheck Pi — Raspberry Pi 5 Specific Requirements
+# Run AFTER requirements.txt:
+#   pip install -r requirements.txt
+#   pip install -r requirements_pi.txt
+
+# Camera
+picamera2>=0.3.12
+
+# GPIO (Raspberry Pi 5 uses lgpio backend via gpiozero)
+gpiozero>=2.0
+lgpio>=0.2        # RPi 5 GPIO backend
+
+# SPI ADC (MCP3008)
+spidev>=3.5
+
+# QR / Barcode
+pyzbar>=0.1.9
+
+# Optional OCR engines (install at least one)
+# pytesseract>=0.3.10   # requires: sudo apt install tesseract-ocr
+# easyocr>=1.7          # requires torch — heavy download
+
+# Optional YOLO packaging inspection
+# ultralytics>=8.0      # requires torch
+
+# Optional Roboflow client
+# inference-sdk>=0.9    # Roboflow Inference SDK
+
+# Optional voice commands
+# SpeechRecognition>=3.10
+# pyaudio>=0.2.13       # requires: sudo apt install python3-pyaudio
