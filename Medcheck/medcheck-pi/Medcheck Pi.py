@@ -26,6 +26,7 @@ import queue
 import io
 from datetime import datetime
 from typing import Dict, Any, List, Optional, Tuple
+from urllib.parse import urlsplit
 
 # PyQt6 imports
 from PyQt6.QtCore import (
@@ -33,7 +34,7 @@ from PyQt6.QtCore import (
     QThread, pyqtSignal, QByteArray, QBuffer, QIODevice, pyqtProperty
 )
 from PyQt6.QtGui import (
-    QFont, QColor, QPixmap, QImage, QPainter, QPen, QKeySequence, QShortcut
+    QFont, QColor, QPixmap, QImage, QPainter, QPen, QBrush, QKeySequence, QShortcut, QConicalGradient
 )
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QPushButton, QLabel,
@@ -41,7 +42,8 @@ from PyQt6.QtWidgets import (
     QProgressBar, QComboBox, QTabWidget, QFrame, QScrollArea,
     QMessageBox, QInputDialog, QTextEdit, QCheckBox, QFileDialog,
     QTableWidget, QTableWidgetItem, QLineEdit, QGroupBox, QSizePolicy,
-    QDialog, QDialogButtonBox, QFormLayout, QSpinBox, QAbstractItemView
+    QDialog, QDialogButtonBox, QFormLayout, QSpinBox, QAbstractItemView, QLayout,
+    QGraphicsDropShadowEffect
 )
 
 from PIL import Image
@@ -157,9 +159,9 @@ def build_stylesheet(theme_name: str) -> str:
     t = THEMES.get(theme_name, THEMES["dark"])
     return f"""
     QMainWindow, QWidget, QDialog {{
-        background-color: {t['bg']};
-        color: {t['text']};
-        font-family: "Segoe UI", "Inter", "DejaVu Sans", "Liberation Sans", sans-serif;
+        background-color: #000000;
+        color: #F4F4F6;
+        font-family: "DejaVu Sans", "Liberation Sans", "Segoe UI", sans-serif;
         font-size: 10pt;
     }}
     QScrollArea, QScrollArea > QWidget > QWidget {{
@@ -178,26 +180,26 @@ def build_stylesheet(theme_name: str) -> str:
     }}
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
     QFrame[card="true"] {{
-        background-color: {t['panel']};
-        border: 1px solid {t['border']};
+        background-color: #0A0A0D;
+        border: 1px solid #27272F;
         border-radius: 12px;
     }}
     QPushButton {{
         background-color: {t['btn_bg']};
         color: #FFFFFF;
-        border: 1px solid {t['accent']};
-        border-radius: 10px;
-        padding: 6px 12px;
-        font-weight: 600;
+        border: 1px solid #786532;
+        border-radius: 20px;
+        padding: 4px 8px;
+        font-weight: 700;
         font-size: 13px;
     }}
     QPushButton:hover {{
         background-color: {t['btn_hover']};
-        border-color: {t['accent']};
+        border-color: #A88A42;
     }}
     QPushButton:pressed {{
         background-color: {t['btn_press']};
-        padding-top: 11px;
+        padding-top: 6px;
     }}
     QPushButton:disabled {{
         background-color: {t['card']};
@@ -207,36 +209,50 @@ def build_stylesheet(theme_name: str) -> str:
     QPushButton[role="nav"] {{
         background-color: {t['nav_bg']};
         color: {t['text']};
-        border: 1px solid {t['border']};
-        border-radius: 10px;
+        border: 1px solid #786532;
+        border-radius: 20px;
         font-size: 13px;
-        font-weight: 600;
+        font-weight: 700;
         letter-spacing: 0.3px;
         padding: 4px 8px;
     }}
     QPushButton[role="nav"]:hover {{
-        border-color: {t['accent']};
+        border-color: #A88A42;
         background-color: {t['card']};
     }}
+    QPushButton[role="compactTab"] {{
+        background:#08080A; color:#FFFFFF; border:0; border-bottom:2px solid transparent;
+        border-radius:18px; border:1px solid #786532; padding:2px 4px; font-size:9.5px; font-weight:700;
+    }}
+    QPushButton[role="compactTab"][active="true"] {{ border-bottom:2px solid #00B4D8; color:#00D4FF; }}
+    QPushButton[role="capsuleTab"] {{
+        background:#0B0C0E; color:#E7E9EC; border:1px solid #786532; border-radius:20px;
+        padding:2px 12px; font-size:10px; font-weight:700;
+    }}
+    QPushButton[role="capsuleTab"]:hover {{ background:#171A1E; border-color:#A88A42; color:#FFFFFF; }}
+    QPushButton[role="controlPill"] {{
+        background:#101113; color:#E7E9EC; border:1px solid #786532; border-radius:18px;
+        padding:2px 8px; font-size:10px; font-weight:700;
+    }}
+    QPushButton[role="controlPill"]:hover {{ background:#1A1E22; color:#FFFFFF; border-color:#A88A42; }}
     QPushButton[role="scan"] {{
-        background-color: {t['btn_bg']};
+        background-color: #100820;
         color: #FFFFFF;
-        border: 2px solid {t['accent']};
-        border-radius: 12px;
+        border: 2px solid transparent;
+        border-radius: 23px;
         font-size: 15px;
         font-weight: 800;
         letter-spacing: 0.8px;
         padding: 8px 12px;
     }}
-    QPushButton[role="scan"]:hover {{ background-color: {t['btn_hover']}; }}
+    QPushButton[role="scan"]:hover {{ background-color: #17152A; color:#FFFFFF; }}
     QPushButton[role="secondary"] {{
         background-color: {t['panel']};
         color: {t['text']};
-        border: 1px solid {t['border']};
+        border: 1px solid #786532;
     }}
     QPushButton[role="secondary"]:hover {{
-        border-color: {t['accent']};
-        color: {t['accent']};
+        border-color: #A88A42;
     }}
     QPushButton[role="danger"] {{
         background-color: #B91C1C;
@@ -303,7 +319,7 @@ def build_stylesheet(theme_name: str) -> str:
         color: {t['muted']};
         border: 1px solid {t['border']};
         padding: 10px 18px;
-        font-weight: 600;
+        font-weight: 700;
         font-size: 11pt;
     }}
     QTabBar::tab:selected {{
@@ -358,7 +374,7 @@ def build_stylesheet(theme_name: str) -> str:
 def make_badge(text: str, color: str, theme: str = "dark") -> QLabel:
     bg = THEMES[theme]["panel"]
     lbl = QLabel(text)
-    lbl.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+    lbl.setFont(QFont("DejaVu Sans", 11, QFont.Weight.Bold))
     lbl.setStyleSheet(
         f"color: {color}; background-color: {bg}; border: 1px solid {color}; "
         f"border-radius: 14px; padding: 0px 10px;"
@@ -427,7 +443,7 @@ class CircularConfidenceGauge(QWidget):
         p.drawArc(rect.adjusted(4, 4, -4, -4), 90 * 16, int(-self._confidence * 360 * 16))
 
         p.setPen(QColor("#FFFFFF"))
-        p.setFont(QFont("Segoe UI", 20, QFont.Weight.Bold))
+        p.setFont(QFont("DejaVu Sans", 20, QFont.Weight.Bold))
         p.drawText(rect, Qt.AlignmentFlag.AlignCenter, f"{int(self._confidence * 100)}%")
 
 
@@ -435,6 +451,174 @@ class CircularConfidenceGauge(QWidget):
 class ClickableLabel(QPushButton):
     """Compact clickable pillar card for inspecting individual check details."""
     pass
+
+
+class CameraPreviewLabel(QLabel):
+    """Camera preview that can hold a frame and draw a live analysis sweep."""
+
+    def __init__(self, text: str = "", parent=None):
+        super().__init__(text, parent)
+        self._source_frame = QImage()
+        self._scan_active = False
+        self._sweep_x = 0
+        self._sweep_direction = 1
+        self._scan_timer = QTimer(self)
+        self._scan_timer.setInterval(24)
+        self._scan_timer.timeout.connect(self._advance_sweep)
+
+    def set_frame(self, image: QImage) -> None:
+        self._source_frame = image.copy()
+        self._render_frame()
+
+    def set_scan_active(self, active: bool) -> None:
+        self._scan_active = active
+        if active:
+            self._sweep_x = 0
+            self._sweep_direction = 1
+            self._scan_timer.start()
+        else:
+            self._scan_timer.stop()
+        self.update()
+
+    def _render_frame(self) -> None:
+        if self._source_frame.isNull():
+            return
+        scaled = self._source_frame.scaled(
+            max(1, self.width()), max(1, self.height()),
+            Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        self.setPixmap(QPixmap.fromImage(scaled))
+
+    def _advance_sweep(self) -> None:
+        self._sweep_x += self._sweep_direction * max(3, self.width() // 70)
+        if self._sweep_x >= self.width() - 2:
+            self._sweep_x = self.width() - 2
+            self._sweep_direction = -1
+        elif self._sweep_x <= 2:
+            self._sweep_x = 2
+            self._sweep_direction = 1
+        self.update()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._render_frame()
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if not self._scan_active:
+            return
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor(0, 12, 35, 72))
+        x = self._sweep_x
+        painter.setPen(QPen(QColor(0, 180, 255, 55), 11))
+        painter.drawLine(x, 0, x, self.height())
+        painter.setPen(QPen(QColor(30, 210, 255, 235), 2))
+        painter.drawLine(x, 0, x, self.height())
+
+        inset = 10
+        corner = max(12, min(24, self.width() // 12))
+        painter.setPen(QPen(QColor(54, 215, 255, 220), 2))
+        for left, top, sx, sy in (
+            (inset, inset, 1, 1),
+            (self.width() - inset, inset, -1, 1),
+            (inset, self.height() - inset, 1, -1),
+            (self.width() - inset, self.height() - inset, -1, -1),
+        ):
+            painter.drawLine(left, top, left + sx * corner, top)
+            painter.drawLine(left, top, left, top + sy * corner)
+
+        painter.setPen(QColor(225, 248, 255))
+        painter.setFont(QFont("DejaVu Sans", 9, QFont.Weight.Bold))
+        painter.drawText(inset + 3, inset + 18, "ANALYZING IMAGE")
+        painter.setPen(QColor(170, 215, 235))
+        painter.setFont(QFont("DejaVu Sans", 8))
+        painter.drawText(inset + 3, inset + 34, "Hold camera steady")
+        painter.end()
+
+
+class ResultImageLabel(QLabel):
+    """Rescale the full inspection image whenever its results pane changes size."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._source_image = QImage()
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+    def set_frame(self, image: QImage) -> None:
+        self._source_image = image.copy()
+        self._render_frame()
+
+    def _render_frame(self) -> None:
+        if self._source_image.isNull():
+            return
+        scaled = self._source_image.scaled(
+            max(1, self.width()), max(1, self.height()),
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        self.setPixmap(QPixmap.fromImage(scaled))
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._render_frame()
+
+
+class GlowScanButton(QPushButton):
+    """Purple-blue scan capsule with a continuous soft pulse."""
+
+    def __init__(self, text: str, parent=None):
+        super().__init__(text, parent)
+        self._edge_phase = 0
+        self._glow = QGraphicsDropShadowEffect(self)
+        self._glow.setOffset(0, 0)
+        self._glow.setColor(QColor(104, 91, 255, 185))
+        self._glow.setBlurRadius(5)
+        self.setGraphicsEffect(self._glow)
+        self._glow_animation = QPropertyAnimation(self._glow, b"blurRadius", self)
+        self._glow_animation.setDuration(1800)
+        self._glow_animation.setStartValue(5)
+        self._glow_animation.setKeyValueAt(0.5, 19)
+        self._glow_animation.setEndValue(5)
+        self._glow_animation.setLoopCount(-1)
+        self._glow_animation.setEasingCurve(QEasingCurve.Type.InOutSine)
+        self._glow_animation.start()
+        self._color_animation = QPropertyAnimation(self._glow, b"color", self)
+        self._color_animation.setDuration(2600)
+        self._color_animation.setStartValue(QColor(104, 91, 255, 185))
+        self._color_animation.setKeyValueAt(0.5, QColor(55, 195, 255, 220))
+        self._color_animation.setEndValue(QColor(104, 91, 255, 185))
+        self._color_animation.setLoopCount(-1)
+        self._color_animation.setEasingCurve(QEasingCurve.Type.InOutSine)
+        self._color_animation.start()
+
+        self._edge_timer = QTimer(self)
+        self._edge_timer.setInterval(40)
+        self._edge_timer.timeout.connect(self._animate_edge)
+        self._edge_timer.start()
+
+    def _animate_edge(self) -> None:
+        self._edge_phase = (self._edge_phase + 5) % 360
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if self.width() < 4 or self.height() < 4:
+            return
+        center = self.rect().center()
+        gradient = QConicalGradient(center.x(), center.y(), self._edge_phase)
+        gradient.setColorAt(0.00, QColor("#B45CFF"))
+        gradient.setColorAt(0.28, QColor("#795BFF"))
+        gradient.setColorAt(0.52, QColor("#4D8CFF"))
+        gradient.setColorAt(0.78, QColor("#55E4FF"))
+        gradient.setColorAt(1.00, QColor("#B45CFF"))
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QBrush(gradient), 2))
+        radius = self.height() / 2
+        painter.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), radius, radius)
+        painter.end()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1158,13 +1342,14 @@ class TouchCalibrationWidget(QWidget):
         points = self._calibration_points()
         p = QPainter(self)
         p.fillRect(self.rect(), QColor("#0B0B0D"))
-        p.setFont(QFont("Segoe UI", 22, QFont.Weight.Bold))
+        compact = width <= 640 or height <= 420
+        p.setFont(QFont("DejaVu Sans", 14 if compact else 22, QFont.Weight.Black))
         p.setPen(QColor(NEON_BLUE))
-        p.drawText(QRect(0, 24, width, 42), Qt.AlignmentFlag.AlignCenter, "Touchscreen Calibration")
-        p.setFont(QFont("Segoe UI", 14))
+        p.drawText(QRect(0, 8 if compact else 24, width, 30 if compact else 42), Qt.AlignmentFlag.AlignCenter, "Touchscreen Calibration")
+        p.setFont(QFont("DejaVu Sans", 9 if compact else 14, QFont.Weight.Bold))
         p.setPen(QColor("#8FA3B8"))
         p.drawText(
-            QRect(0, 72, width, 32), Qt.AlignmentFlag.AlignCenter,
+            QRect(0, 42 if compact else 72, width, 24 if compact else 32), Qt.AlignmentFlag.AlignCenter,
             f"Tap crosshair {self.current_point + 1} of {len(points)} (Esc to cancel)"
         )
         if self.current_point < len(points):
@@ -1203,7 +1388,8 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Medcheck Pi — Counterfeit Medicine Detector")
-        self.setFixedSize(SCREEN_WIDTH, SCREEN_HEIGHT)
+        self.resize(SCREEN_WIDTH, SCREEN_HEIGHT)
+        self.setMinimumSize(480, 320)
 
         # Core managers & real verification engine
         self.settings        = AppSettings()
@@ -1221,6 +1407,9 @@ class MainWindow(QMainWindow):
         self._batch_total   = 0
         self._batch_lines: List[str] = []
         self._camera_source = "NO CAM"
+        self._scan_in_progress = False
+        self._responsive_defaults = {}
+        self._compact_mode = None
 
         # ---- Hardware Abstraction Layer (HAL) — all sensors always available ----
         self.hal: MedCheckHAL = build_hal_from_config()
@@ -1266,6 +1455,7 @@ class MainWindow(QMainWindow):
 
         # Build UI & apply theme
         self.setup_ui()
+        QTimer.singleShot(0, self._apply_responsive_layout)
         self.setup_shortcuts()
         self.apply_theme(self.settings.get_theme())
         self.update_check_badges()
@@ -1307,6 +1497,7 @@ class MainWindow(QMainWindow):
         self.setup_registry_screen()     # 8
 
         self.stacked_widget.setCurrentIndex(0)
+        self.stacked_widget.currentChanged.connect(self._update_active_tab)
 
     def apply_theme(self, theme: str) -> None:
         app = QApplication.instance()
@@ -1314,12 +1505,15 @@ class MainWindow(QMainWindow):
             app.setStyleSheet(build_stylesheet(theme))
         self.refresh_header_badges()
         self.update_check_badges()
+        self._compact_mode = None
+        self._apply_responsive_layout()
 
     def refresh_header_badges(self) -> None:
         theme = self.settings.get_theme()
         backend = self.settings.get_backend().upper()
         self.backend_badge.setText(backend)
-        self.backend_badge.setStyleSheet(make_badge(backend, THEMES[theme]["accent"], theme).styleSheet())
+        backend_color = THEMES[theme]["accent"]
+        self.backend_badge.setStyleSheet(make_badge(backend, backend_color, theme).styleSheet())
 
         cam_color = SUCCESS_GREEN if self._camera_source in ("PI CAM", "WEBCAM") else (
             NEON_BLUE if "IMAGE" in self._camera_source else ALERT_AMBER
@@ -1331,134 +1525,147 @@ class MainWindow(QMainWindow):
         net_text = "Online" if self.network_manager.online else "Offline"
         self.network_indicator.setText(f"● {net_text}")
         self.network_indicator.setStyleSheet(make_badge(f"● {net_text}", net_color, theme).styleSheet())
+        compact = self.width() <= 640 or self.height() <= 420
+        for badge, color in zip(
+            (self.backend_badge, self.cam_badge, self.network_indicator),
+            (backend_color, cam_color, net_color),
+        ):
+            badge.setMinimumWidth(0)
+            badge.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+            badge.setFixedHeight(20 if compact else 26)
+            badge.setStyleSheet(
+                f"color:{color};background-color:#0A0A0D;border:1px solid {color};"
+                f"border-radius:{10 if compact else 13}px;padding:0px 8px;"
+                f"font-size:{8 if compact else 10}px;font-weight:700;"
+            )
 
     # ─── Screen 0: Main Scanner ───────────────────────────────────────────────
     def setup_main_screen(self):
         screen = QWidget()
         root = QVBoxLayout(screen)
-        root.setContentsMargins(12, 12, 12, 12)
-        root.setSpacing(10)
+        self.main_layout = root
+        root.setContentsMargins(6, 6, 6, 6)
+        root.setSpacing(6)
 
-        # Top bar: status group on the left and navigation group on the right.
+        # Compact two-tier status header and Python-style navigation tabs.
         hdr = QHBoxLayout()
         hdr.setContentsMargins(0, 0, 0, 0)
-        hdr.setSpacing(8)
+        hdr.setSpacing(4)
         hdr.setAlignment(Qt.AlignmentFlag.AlignVCenter)
 
-        title = QLabel("⚕ MEDCHECK PI")
+        title = QLabel("MEDCHECK PI")
+        self.title_label = title
         title.setProperty("role", "header")
         title.setAlignment(Qt.AlignmentFlag.AlignVCenter)
-        title.setContentsMargins(0, 0, 8, 0)
+        title.setMinimumWidth(0)
+        title.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Preferred)
 
         self.backend_badge = make_badge("", NEON_BLUE)
         self.cam_badge = make_badge("NO CAM", ALERT_AMBER)
         self.network_indicator = make_badge("● Offline", WARNING_RED)
 
-        hdr.addWidget(title)
+        hdr.addWidget(title, 0)
         hdr.addStretch()
         hdr.addWidget(self.backend_badge)
         hdr.addWidget(self.cam_badge)
         hdr.addWidget(self.network_indicator)
-        hdr.addSpacing(10)
+        self.backend_badge.setText("LOCAL_CV")
+        self.cam_badge.setText("WEBCAM")
+        for badge in (self.backend_badge, self.cam_badge, self.network_indicator):
+            badge.setMinimumWidth(0)
+            badge.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+            badge.setStyleSheet("font-size: 8px; font-weight: 700; padding: 2px 6px;")
+        self.status_header = QWidget()
+        self.status_header.setLayout(hdr)
+        self.status_header.setFixedHeight(20)
+        root.addWidget(self.status_header)
 
-        nav = QHBoxLayout()
-        nav.setContentsMargins(0, 0, 0, 0)
-        nav.setSpacing(8)
-        nav.setAlignment(Qt.AlignmentFlag.AlignVCenter)
-        nav_items = [
-            ("🕐 History", lambda: (self.refresh_history(), self.stacked_widget.setCurrentIndex(4))),
-            ("📦 Batch", lambda: self.stacked_widget.setCurrentIndex(2)),
-            ("📊 Stats", lambda: (self.update_statistics(), self.stacked_widget.setCurrentIndex(7))),
-            ("🗄 Registry", lambda: (self.refresh_registry_views(), self.stacked_widget.setCurrentIndex(8))),
-            ("⚙ Settings", lambda: self.stacked_widget.setCurrentIndex(3)),
+        tab_bar = QWidget()
+        self.tab_bar = tab_bar
+        tab_bar.setFixedHeight(26)
+        tab_bar.setStyleSheet("background:transparent;border:none;")
+        tabs = QHBoxLayout(tab_bar)
+        tabs.setContentsMargins(0, 0, 0, 0)
+        tabs.setSpacing(6)
+        self.main_tabs = {}
+        tab_items = [
+            ("History", lambda: (self.refresh_history(), self.stacked_widget.setCurrentIndex(4))),
+            ("Batch", lambda: self.stacked_widget.setCurrentIndex(2)),
+            ("Registry", lambda: (self.refresh_registry_views(), self.stacked_widget.setCurrentIndex(8))),
+            ("Stats", lambda: (self.update_statistics(), self.stacked_widget.setCurrentIndex(7))),
+            ("Settings", lambda: self.stacked_widget.setCurrentIndex(3)),
+            ("Help", lambda: self.stacked_widget.setCurrentIndex(6)),
         ]
-        for label, slot in nav_items:
+        for label, slot in tab_items:
             b = QPushButton(label)
-            b.setProperty("role", "nav")
-            b.setFixedSize(96, 40)
-            b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            b.setProperty("role", "capsuleTab")
+            b.setMinimumWidth(0)
+            b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
             b.clicked.connect(slot)
-            nav.addWidget(b)
-        btn_help = QPushButton("?")
-        btn_help.setProperty("role", "nav")
-        btn_help.setFixedSize(40, 40)
-        btn_help.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        btn_help.clicked.connect(lambda: self.stacked_widget.setCurrentIndex(6))
-        nav.addWidget(btn_help)
-        hdr.addLayout(nav)
-        root.addLayout(hdr)
+            tabs.addWidget(b, 1)
+            self.main_tabs[label] = b
+        root.addWidget(tab_bar)
 
         cockpit = QHBoxLayout()
         cockpit.setContentsMargins(0, 0, 0, 0)
-        cockpit.setSpacing(10)
+        cockpit.setSpacing(6)
 
         cam_card = QFrame()
         cam_card.setObjectName("cameraPreviewCard")
         cam_card.setProperty("card", True)
         cam_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        cam_card.setMinimumSize(160, 120)
         cam_card.setStyleSheet(
-            "background-color: #000000; border: 1px solid #26262B; border-radius: 7px;"
+            "background-color: #0A0A0D; border: 1px solid #27272F; border-radius: 12px;"
         )
         cam_layout = QVBoxLayout(cam_card)
         cam_layout.setContentsMargins(0, 0, 0, 0)
 
-        self.preview_label = QLabel("No Camera Connected\nTap Image to load a real packaging photo")
+        self.preview_label = CameraPreviewLabel("No Camera Connected\nTap Image to load a real packaging photo")
         self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_label.setWordWrap(True)
-        self.preview_label.setStyleSheet(
-            "color: #B8C7D9; background: #000000; font-size: 10pt; border: none;"
-        )
+        self.preview_label.setStyleSheet("color:#B8C7D9;background:#000000;font-size:9pt;border:none;")
         self.preview_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         cam_layout.addWidget(self.preview_label)
         cockpit.addWidget(cam_card, 1)
 
         right = QVBoxLayout()
         right.setContentsMargins(0, 0, 0, 0)
-        right.setSpacing(10)
+        right.setSpacing(6)
 
         self.scan_button = QPushButton("▶ 5-POINT SCAN")
         self.scan_button.setProperty("role", "scan")
-        self.scan_button.setFixedHeight(76)
+        self.scan_button.setFixedHeight(50)
         self.scan_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.scan_button.clicked.connect(self.start_scan)
-        right.addWidget(self.scan_button)
-
-        self.btn_uv_pair = QPushButton("🔆 + UV")
-        self.btn_uv_pair.setProperty("role", "secondary")
-        self.btn_uv_pair.setFixedHeight(48)
-        self.btn_uv_pair.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.btn_uv_pair = QPushButton("✦  + UV")
+        self.btn_uv_pair.setProperty("role", "controlPill")
         self.btn_uv_pair.setToolTip("Optional: attach a 365nm UV frame photo")
         self.btn_uv_pair.clicked.connect(self.load_uv_frame_dialog)
-        right.addWidget(self.btn_uv_pair)
-
-        self.btn_load_img = QPushButton("📂 Image")
-        self.btn_load_img.setProperty("role", "secondary")
-        self.btn_load_img.setFixedHeight(48)
-        self.btn_load_img.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.btn_load_img = QPushButton("▣  Image")
+        self.btn_load_img.setProperty("role", "controlPill")
         self.btn_load_img.clicked.connect(self.load_packaging_image_dialog)
-        right.addWidget(self.btn_load_img)
-
-        self.btn_enroll_ref = QPushButton("📌 Ref")
-        self.btn_enroll_ref.setProperty("role", "secondary")
-        self.btn_enroll_ref.setFixedHeight(48)
-        self.btn_enroll_ref.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.btn_enroll_ref = QPushButton("◇  Ref")
+        self.btn_enroll_ref.setProperty("role", "controlPill")
         self.btn_enroll_ref.setToolTip("Enroll current genuine image as packaging reference template")
         self.btn_enroll_ref.clicked.connect(self.enroll_current_reference)
-        right.addWidget(self.btn_enroll_ref)
-
-        self.btn_live_cam = QPushButton("📷 Live")
-        self.btn_live_cam.setProperty("role", "secondary")
-        self.btn_live_cam.setFixedHeight(48)
-        self.btn_live_cam.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.btn_live_cam = QPushButton("Live")
+        self.btn_live_cam.setProperty("role", "controlPill")
         self.btn_live_cam.setToolTip("Return to live camera feed")
         self.btn_live_cam.clicked.connect(self.camera_thread.clear_loaded_images)
         self.btn_live_cam.hide()
+        self.pilot_buttons = [self.btn_uv_pair, self.btn_load_img, self.btn_enroll_ref, self.btn_live_cam]
+        right.addWidget(self.scan_button)
+        for button in self.pilot_buttons[:3]:
+            button.setFixedHeight(36)
+            button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            right.addWidget(button)
         right.addWidget(self.btn_live_cam)
-
         right.addStretch(1)
         right_widget = QWidget()
         right_widget.setLayout(right)
-        right_widget.setFixedWidth(250)
+        self.right_widget = right_widget
+        right_widget.setFixedWidth(130)
         right_widget.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
         cockpit.addWidget(right_widget)
 
@@ -1466,6 +1673,130 @@ class MainWindow(QMainWindow):
         self.check_labels: Dict[str, QLabel] = {}
 
         self.stacked_widget.addWidget(screen)
+
+    def _update_active_tab(self, index: int) -> None:
+        active = {4: "History", 2: "Batch", 8: "Registry", 7: "Stats", 3: "Settings", 6: "Help"}.get(index)
+        for label, button in getattr(self, "main_tabs", {}).items():
+            button.setProperty("active", label == active)
+            button.style().unpolish(button)
+            button.style().polish(button)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._apply_responsive_layout()
+
+    def _apply_responsive_layout(self) -> None:
+        compact = self.width() <= 640 or self.height() <= 420
+        if hasattr(self, "right_widget"):
+            margin = 6 if compact else 12
+            self.main_layout.setContentsMargins(margin, margin, margin, margin)
+            self.main_layout.setSpacing(6 if compact else 10)
+            self.right_widget.setFixedWidth(130 if compact else 240)
+            self.scan_button.setText("▶ 5-POINT SCAN")
+            self.scan_button.setFixedHeight(50 if compact else 88)
+            self.status_header.setFixedHeight(20 if compact else 26)
+            for badge in (self.backend_badge, self.cam_badge, self.network_indicator):
+                badge.setFixedHeight(20 if compact else 26)
+            self.tab_bar.setFixedHeight(26 if compact else 36)
+            title_size = 11 if compact else 17
+            self.title_label.setFont(QFont("DejaVu Sans", title_size, QFont.Weight.Bold))
+            self.title_label.setStyleSheet(f"color:#00D4FF;font-size:{title_size}px;font-weight:800;letter-spacing:0.5px;")
+            font_size = 11 if compact else 15
+            self.scan_button.setStyleSheet(
+                f"QPushButton{{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #00C6FF,stop:1 #0072FF);"
+                f"color:#FFFFFF;border:2px solid #7DD3FC;border-radius:12px;font-family:'DejaVu Sans';"
+                f"font-size:{font_size}px;font-weight:800;letter-spacing:0.6px;padding:2px;}}"
+                "QPushButton:hover{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #38BDF8,stop:1 #0284C7);border:2px solid #FFFFFF;}"
+                "QPushButton:pressed{background:#0369A1;}"
+                "QPushButton:disabled{background:#0369A1;color:#FFFFFF;border:2px solid #7DD3FC;}"
+            )
+            for button in self.pilot_buttons:
+                button.setFixedHeight(36 if compact else 58)
+                button.setFont(QFont("DejaVu Sans", 8 if compact else 13, QFont.Weight.DemiBold))
+                button.setStyleSheet(
+                    f"QPushButton{{background-color:#141418;color:#FFFFFF;border:1px solid #2E2E36;"
+                    f"border-radius:11px;padding:0px 8px;font-family:'DejaVu Sans';"
+                    f"font-size:{10 if compact else 13}px;font-weight:600;}}"
+                    "QPushButton:hover,QPushButton:pressed{background-color:#1F1F26;border:1px solid #00B4D8;}"
+                )
+            tabs_layout = self.tab_bar.layout()
+            tabs_layout.setSpacing(6 if compact else 10)
+            for button in self.main_tabs.values():
+                button.setFont(QFont("DejaVu Sans", 9 if compact else 13, QFont.Weight.DemiBold))
+                button.setFixedHeight(26 if compact else 36)
+                button.setStyleSheet(
+                    f"QPushButton{{background-color:#141418;color:#F4F4F6;border:1px solid #2E2E36;"
+                    f"border-radius:13px;padding:0px 4px;font-family:'DejaVu Sans';"
+                    f"font-size:{9 if compact else 13}px;font-weight:600;}}"
+                    "QPushButton:hover,QPushButton:pressed{background-color:#1F1F26;border:1px solid #00B4D8;}"
+                )
+        if compact != self._compact_mode:
+            app = QApplication.instance()
+            if app:
+                compact_css = (
+                    "QWidget{font-size:9pt;} QPushButton{font-size:9pt;font-weight:700;padding:3px 6px;border-radius:16px;border-color:#786532;}"
+                    "QPushButton:pressed{padding-top:3px;} QTabBar::tab{padding:3px 5px;font-weight:700;}"
+                    "QLabel[role='header']{font-size:12px;font-weight:900;letter-spacing:0.4px;}"
+                    "QLabel[role='muted']{font-size:9pt;}"
+                    "QComboBox,QLineEdit,QSpinBox{min-height:24px;padding:3px 6px;border-radius:5px;}"
+                    "QCheckBox{font-size:9pt;font-weight:700;} QTableWidget{font-size:9pt;}"
+                ) if compact else ""
+                app.setStyleSheet(build_stylesheet(self.settings.get_theme()) + compact_css)
+            self._compact_mode = compact
+            self.refresh_header_badges()
+            self.update_check_badges()
+
+        for screen_index in range(1, self.stacked_widget.count()):
+            page = self.stacked_widget.widget(screen_index)
+            layouts = [page.layout(), *page.findChildren(QLayout)]
+            for layout in layouts:
+                if layout is None:
+                    continue
+                key = ("layout", id(layout))
+                if key not in self._responsive_defaults:
+                    margins = layout.getContentsMargins()
+                    self._responsive_defaults[key] = (margins, layout.spacing())
+                original_margins, original_spacing = self._responsive_defaults[key]
+                if compact:
+                    layout.setContentsMargins(4, 4, 4, 4)
+                    layout.setSpacing(4)
+                else:
+                    layout.setContentsMargins(*original_margins)
+                    if original_spacing >= 0:
+                        layout.setSpacing(original_spacing)
+
+            for widget in page.findChildren(QWidget):
+                key = ("widget", id(widget))
+                if key not in self._responsive_defaults:
+                    self._responsive_defaults[key] = (
+                        widget.minimumHeight(), widget.minimumWidth(), widget.font()
+                    )
+                base_height, base_width, base_font = self._responsive_defaults[key]
+                font = QFont(base_font)
+                if compact:
+                    if font.pointSizeF() > 10:
+                        font.setPointSizeF(9.5)
+                    if isinstance(widget, QPushButton):
+                        widget.setMinimumHeight(min(34, max(30, base_height)))
+                        widget.setMinimumWidth(0)
+                        font.setWeight(QFont.Weight.Bold)
+                    widget.setFont(font)
+                else:
+                    widget.setMinimumHeight(base_height)
+                    widget.setMinimumWidth(base_width)
+                    widget.setFont(base_font)
+                    if isinstance(widget, QPushButton):
+                        font.setWeight(QFont.Weight.Bold)
+                        widget.setFont(font)
+
+            if screen_index == 1:
+                self.result_verdict.setMinimumHeight(36 if compact else 64)
+                self.guidance_label.setMinimumHeight(32 if compact else 52)
+                self.result_image.setMinimumSize(QSize(100, 72) if compact else QSize(220, 160))
+                self.confidence_gauge.setMinimumSize(QSize(64, 64) if compact else QSize(112, 112))
+                for button in self.pillar_buttons:
+                    button.setMinimumHeight(30 if compact else 48)
+        self._update_active_tab(self.stacked_widget.currentIndex() if hasattr(self, "stacked_widget") else 0)
 
     def update_check_badges(self) -> None:
         theme = self.settings.get_theme()
@@ -1503,7 +1834,9 @@ class MainWindow(QMainWindow):
             lbl.setText(text)
             lbl.setStyleSheet(
                 f"color: {color}; background-color: {bg}; border: 1px solid {color}; "
-                f"border-radius: 7px; padding: 8px 12px; font-size: 11pt; font-weight: 700;"
+                f"border-radius: 6px; padding: {4 if self.width() <= 640 or self.height() <= 420 else 8}px "
+                f"{6 if self.width() <= 640 or self.height() <= 420 else 12}px; "
+                f"font-size: {8 if self.width() <= 640 or self.height() <= 420 else 11}pt; font-weight: 800;"
             )
 
     # ─── Screen 1: Scan Results ───────────────────────────────────────────────
@@ -1514,14 +1847,14 @@ class MainWindow(QMainWindow):
         root.setSpacing(14)
 
         self.result_verdict = QLabel("INSPECTION READY")
-        self.result_verdict.setFont(QFont("Segoe UI", 22, QFont.Weight.Bold))
+        self.result_verdict.setFont(QFont("DejaVu Sans", 22, QFont.Weight.Bold))
         self.result_verdict.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.result_verdict.setWordWrap(True)
         self.result_verdict.setMinimumHeight(64)
         root.addWidget(self.result_verdict)
 
         self.guidance_label = QLabel("")
-        self.guidance_label.setFont(QFont("Segoe UI", 13))
+        self.guidance_label.setFont(QFont("DejaVu Sans", 13))
         self.guidance_label.setWordWrap(True)
         self.guidance_label.setMinimumHeight(52)
         root.addWidget(self.guidance_label)
@@ -1529,7 +1862,7 @@ class MainWindow(QMainWindow):
         mid = QHBoxLayout()
         mid.setSpacing(20)
 
-        self.result_image = QLabel()
+        self.result_image = ResultImageLabel()
         self.result_image.setMinimumSize(220, 160)
         self.result_image.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.result_image.setStyleSheet(
@@ -1553,9 +1886,9 @@ class MainWindow(QMainWindow):
         self.pillar_buttons: List[QPushButton] = []
         for idx, (pkey, short_name) in enumerate(zip(self.pillar_keys, ["1·QR", "2·UV", "3·PKG", "4·OCR", "5·SEAL"])):
             btn = QPushButton(f"⏳ {short_name}")
-            btn.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
+            btn.setFont(QFont("DejaVu Sans", 12, QFont.Weight.Bold))
             btn.setMinimumHeight(48)
-            btn.setStyleSheet("text-align: left; padding: 10px 14px; border-radius: 9px;")
+            btn.setStyleSheet("text-align: left; padding: 10px 14px; border-radius: 24px;")
             btn.setToolTip("Tap for full inspection telemetry")
             btn.clicked.connect(lambda _=False, k=pkey: self.show_pillar_detail(k))
             p_layout.addWidget(btn)
@@ -1570,7 +1903,7 @@ class MainWindow(QMainWindow):
         for label, role, slot in [
             ("📄 Export PDF", "default",   self.export_result),
             ("💬 Feedback",   "secondary", self.show_feedback_dialog),
-            ("🔄 New Scan",   "default",   lambda: self.stacked_widget.setCurrentIndex(0)),
+            ("← Back",        "secondary", lambda: self.stacked_widget.setCurrentIndex(0)),
         ]:
             b = QPushButton(label)
             b.setProperty("role", role)
@@ -1745,7 +2078,9 @@ class MainWindow(QMainWindow):
         self.gemini_key_input.setEchoMode(QLineEdit.EchoMode.Password)
         self.gemini_key_input.setText(self.settings.get_gemini_api_key())
         self.gemini_key_input.setEnabled(not self.settings.is_gemini_key_from_env())
-        self.gemini_key_input.textChanged.connect(self.settings.set_gemini_api_key)
+        self.gemini_key_input.textChanged.connect(
+            lambda key: (self.settings.set_gemini_api_key(key), self.update_check_badges())
+        )
         btn_gem_eye = QPushButton("👁")
         btn_gem_eye.setProperty("role", "secondary")
         btn_gem_eye.setMinimumSize(44, 44)
@@ -1864,9 +2199,9 @@ class MainWindow(QMainWindow):
             ('item_present',  'Item Detected'),
         ]):
             lbl = QLabel(disp + ':')
-            lbl.setFont(QFont('Segoe UI', 11, QFont.Weight.Bold))
+            lbl.setFont(QFont('DejaVu Sans', 11, QFont.Weight.Bold))
             val = QLabel('N/A')
-            val.setFont(QFont('Segoe UI', 12))
+            val.setFont(QFont('DejaVu Sans', 12))
             val.setObjectName(f'sensor_{key}')
             row = col_idx // 2
             col_offset = (col_idx % 2) * 2
@@ -1879,8 +2214,9 @@ class MainWindow(QMainWindow):
         btn_refresh_hw.clicked.connect(self._update_sensor_status_ui)
         hw_gl.addWidget(btn_refresh_hw, 3, 0, 1, 4)
 
-        dash_lbl = QLabel(f"Network Dashboard: {self.dashboard.url}")
-        dash_lbl.setFont(QFont('Segoe UI', 11, QFont.Weight.Bold))
+        dashboard_ip = urlsplit(self.dashboard.url).hostname or "127.0.0.1"
+        dash_lbl = QLabel(f"ip - {dashboard_ip}")
+        dash_lbl.setFont(QFont('DejaVu Sans', 11, QFont.Weight.Bold))
         dash_lbl.setStyleSheet('color: #00D4FF;')
         dash_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         hw_gl.addWidget(dash_lbl, 4, 0, 1, 4)
@@ -1888,7 +2224,7 @@ class MainWindow(QMainWindow):
         scroll.setWidget(inner)
         root.addWidget(scroll, stretch=1)
 
-        btn_back = QPushButton("← Back to Scanner")
+        btn_back = QPushButton("← Back")
         btn_back.setProperty("role", "secondary")
         btn_back.setMinimumHeight(48)
         btn_back.clicked.connect(lambda: (self.update_check_badges(), self.refresh_header_badges(), self.stacked_widget.setCurrentIndex(0)))
@@ -1988,7 +2324,7 @@ class MainWindow(QMainWindow):
             tl.setContentsMargins(12, 12, 12, 12)
             te = QTextEdit()
             te.setReadOnly(True)
-            te.setFont(QFont("Segoe UI", 13))
+            te.setFont(QFont("DejaVu Sans", 13))
             te.setHtml(html)
             tl.addWidget(te)
             tabs.addTab(tab, tab_name)
@@ -2037,10 +2373,10 @@ class MainWindow(QMainWindow):
             cl.setContentsMargins(14, 12, 14, 12)
             cl.setSpacing(8)
             top = QLabel(label)
-            top.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+            top.setFont(QFont("DejaVu Sans", 11, QFont.Weight.Bold))
             top.setStyleSheet(f"color: {color};")
             val = QLabel("0")
-            val.setFont(QFont("Segoe UI", 22, QFont.Weight.Bold))
+            val.setFont(QFont("DejaVu Sans", 22, QFont.Weight.Bold))
             val.setAlignment(Qt.AlignmentFlag.AlignCenter)
             cl.addWidget(top)
             cl.addWidget(val)
@@ -2054,7 +2390,7 @@ class MainWindow(QMainWindow):
         self.stats_table.setHorizontalHeaderLabels(["Metric", "Count"])
         self.stats_table.horizontalHeader().setStretchLastSection(True)
         self.stats_table.verticalHeader().setVisible(False)
-        self.stats_table.setFont(QFont("Segoe UI", 12))
+        self.stats_table.setFont(QFont("DejaVu Sans", 12))
         self.stats_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         root.addWidget(self.stats_table, stretch=1)
 
@@ -2100,7 +2436,7 @@ class MainWindow(QMainWindow):
         self.registry_table.horizontalHeader().setStretchLastSection(True)
         self.registry_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.registry_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.registry_table.setFont(QFont("Segoe UI", 12))
+        self.registry_table.setFont(QFont("DejaVu Sans", 12))
         bl.addWidget(self.registry_table, stretch=1)
 
         b_btns = QHBoxLayout()
@@ -2132,7 +2468,7 @@ class MainWindow(QMainWindow):
         self.ref_table.horizontalHeader().setStretchLastSection(True)
         self.ref_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.ref_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.ref_table.setFont(QFont("Segoe UI", 12))
+        self.ref_table.setFont(QFont("DejaVu Sans", 12))
         rl.addWidget(self.ref_table, stretch=1)
 
         r_btns = QHBoxLayout()
@@ -2150,7 +2486,7 @@ class MainWindow(QMainWindow):
 
         root.addWidget(tabs, stretch=1)
 
-        btn_back = QPushButton("← Back to Scanner")
+        btn_back = QPushButton("← Back")
         btn_back.setProperty("role", "secondary")
         btn_back.setMinimumHeight(48)
         btn_back.clicked.connect(lambda: self.stacked_widget.setCurrentIndex(0))
@@ -2165,17 +2501,16 @@ class MainWindow(QMainWindow):
     def on_camera_source_changed(self, source: str) -> None:
         self._camera_source = source
         self.btn_live_cam.setVisible("IMAGE" in source and self.camera_thread.source_mode != "NO CAM")
-        if source == "NO CAM" and not self.camera_thread.has_loaded_image():
+        if source == "NO CAM" and not self.camera_thread.has_loaded_image() and not self._scan_in_progress:
             self.preview_label.setPixmap(QPixmap())
             self.preview_label.setText("No Live Camera Detected\nTap 📂 Image to inspect a real packaging photo")
         self.refresh_header_badges()
         self.update_check_badges()
 
     def update_preview(self, image: QImage) -> None:
-        pw, ph = max(1, self.preview_label.width()), max(1, self.preview_label.height())
-        scaled = image.scaled(pw, ph, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                              Qt.TransformationMode.SmoothTransformation)
-        self.preview_label.setPixmap(QPixmap.fromImage(scaled))
+        if self._scan_in_progress:
+            return
+        self.preview_label.set_frame(image)
 
     def load_packaging_image_dialog(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
@@ -2189,7 +2524,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Invalid Image", "Could not read selected image file.")
             return
         self.camera_thread.set_loaded_images(qimg, None)
-        self.btn_live_cam.show()
+        self.btn_live_cam.setVisible(self.camera_thread.source_mode != "NO CAM")
 
     def load_uv_frame_dialog(self) -> None:
         white, _, _ = self.camera_thread.capture_scan_frames(
@@ -2273,7 +2608,10 @@ class MainWindow(QMainWindow):
             return
 
         self.scan_button.setEnabled(False)
-        self.scan_button.setText("⏳  SCANNING…")
+        self._scan_in_progress = True
+        self.preview_label.set_frame(white_q)
+        self.preview_label.set_scan_active(True)
+        self.scan_button.setText("ANALYZING…")
         scan_token = self.dashboard.state.begin_scan_wait()
         self.ai_thread.process_image(
             white_q, uv_q, hardware_uv_captured=uv_hw, batch_file=None, scan_token=scan_token
@@ -2281,8 +2619,11 @@ class MainWindow(QMainWindow):
         self.speak("Running five point inspection.")
 
     def process_result(self, result: Dict[str, Any]) -> None:
+        compact = self.width() <= 640 or self.height() <= 420
+        self._scan_in_progress = False
+        self.preview_label.set_scan_active(False)
         self.scan_button.setEnabled(True)
-        self.scan_button.setText("▶  5-POINT SCAN")
+        self.scan_button.setText("▶ 5-POINT SCAN")
         self._auto_scan_armed = True  # re-arm HAL auto-scan for next item
 
         if "error" in result:
@@ -2313,7 +2654,8 @@ class MainWindow(QMainWindow):
         self.result_verdict.setText(verdict)
         self.result_verdict.setStyleSheet(
             f"background-color: {color}; color: {fg}; font-weight: bold; "
-            f"border: 2px solid {color}; border-radius: 12px; padding: 14px 20px; font-size: 22pt;"
+            f"border: 2px solid {color}; border-radius: 12px; padding: {5 if compact else 14}px {8 if compact else 20}px; "
+            f"font-size: {12 if compact else 22}pt; font-weight: 900;"
         )
 
         # Guidance strip
@@ -2321,7 +2663,7 @@ class MainWindow(QMainWindow):
         self.guidance_label.setText(result.get("pharmacist_guidance", ""))
         self.guidance_label.setStyleSheet(
             f"border: 1px solid {g_color}; border-radius: 9px; padding: 10px 14px; "
-            f"color: {g_color}; font-size: 13pt;"
+            f"color: {g_color}; font-size: {9 if compact else 13}pt; font-weight: 700;"
         )
 
         # Annotated photo with clamped real boxes
@@ -2349,12 +2691,7 @@ class MainWindow(QMainWindow):
                 painter.drawText(x1 + 3, tag_y - 3, cls_label)
             painter.end()
 
-            self.result_image.setPixmap(
-                QPixmap.fromImage(img).scaled(
-                    self.result_image.width(), self.result_image.height(),
-                    Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
-                )
-            )
+            self.result_image.set_frame(img)
 
         self.confidence_gauge.set_confidence(result.get("confidence", 0.0))
 
@@ -2370,11 +2707,13 @@ class MainWindow(QMainWindow):
                 icon, col = "◐" if st in ("UNVERIFIED", "DISABLED") else "⚠", ALERT_AMBER
             else:
                 icon, col = "❌", WARNING_RED
-            summary = p.get("verdict_text", st)[:26]
+            summary = p.get("verdict_text", st).strip()
+            summary = summary[:16].rstrip() + ("…" if len(summary) > 16 else "")
             btn.setText(f"{icon} {stitle} [{st}] {summary}")
             btn.setStyleSheet(
                 f"text-align: left; color: {col}; background-color: transparent; "
-                f"border: 1px solid {col}; border-radius: 9px; padding: 10px 14px; font-size: 12pt;"
+                f"border: 1px solid {col}; border-radius: {14 if compact else 22}px; padding: {3 if compact else 8}px {6 if compact else 10}px; "
+                f"font-size: {8 if compact else 10}pt; font-weight: 700;"
             )
 
         # Real audio feedback
@@ -2408,9 +2747,26 @@ class MainWindow(QMainWindow):
         vl = QVBoxLayout(dlg)
         te = QTextEdit()
         te.setReadOnly(True)
-        te.setFont(QFont("Consolas", 12))
-        display = {k: v for k, v in data.items() if k != "workflow_outputs"}
-        te.setPlainText(json.dumps(display, indent=2, ensure_ascii=False))
+        if pillar_key == "typography_ocr":
+            te.setFont(QFont("DejaVu Sans", 12))
+            raw_text = str(data.get("raw_text", "")).strip()
+            details = [
+                "TEXT READ FROM THE IMAGE",
+                raw_text or "No text was returned by the OCR engine.",
+                "",
+                f"Batch / lot: {data.get('printed_batch') or 'Not found'}",
+                f"Expiry: {data.get('printed_expiry') or 'Not found'}",
+                f"Dosage: {data.get('dosage') or 'Not found'}",
+                f"License: {data.get('license_no') or 'Not found'}",
+                f"OCR engine: {data.get('ocr_engine') or 'Unknown'}",
+                f"Status: {data.get('status', 'Unknown')}",
+                f"Details: {data.get('verdict_text', 'No OCR details available.')}",
+            ]
+            te.setPlainText("\n".join(details))
+        else:
+            te.setFont(QFont("Consolas", 12))
+            display = {k: v for k, v in data.items() if k != "workflow_outputs"}
+            te.setPlainText(json.dumps(display, indent=2, ensure_ascii=False))
         vl.addWidget(te)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         bb.rejected.connect(dlg.reject)
@@ -2556,7 +2912,7 @@ class MainWindow(QMainWindow):
             btn = QPushButton(f"{icon}  {v[:30]}   ({conf:.0f}%)\n     {ts}{fb_tag}")
             btn.setStyleSheet(
                 f"text-align: left; color: {color}; background-color: transparent; "
-                f"border: 1px solid {color}; border-radius: 10px; padding: 12px 16px; font-size: 12pt;"
+                f"border: 1px solid {color}; border-radius: 22px; padding: 12px 16px; font-size: 12pt;"
             )
             btn.clicked.connect(lambda _=False, row=rec: self.show_history_record_detail(row))
             self.history_layout.addWidget(btn)
@@ -2926,7 +3282,11 @@ def main():
     settings = AppSettings()
     app.setStyleSheet(build_stylesheet(settings.get_theme()))
     window = MainWindow()
-    window.show()
+    screen = app.primaryScreen()
+    if screen and screen.availableGeometry().width() <= 800:
+        window.showFullScreen()
+    else:
+        window.show()
     sys.exit(app.exec())
 
 
