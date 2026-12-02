@@ -3,7 +3,7 @@
 
 """
 Medcheck Pi - Civic-grade Counterfeit Medicine Detector
-Responsive PyQt interface for widescreen and touchscreen displays
+Optimized for Raspberry Pi 5 with a resizable desktop or HDMI touchscreen
 
 ZERO SIMULATIONS — EVERY CHECK USES REAL HARDWARE / REAL VISION / REAL REGISTRY:
 1. Batch QR Validation          (zxing-cpp / pyzbar / cv2 + GS1 Mod-10 + SQLite + OpenFDA)
@@ -102,7 +102,7 @@ except ImportError:
     SERIAL_AVAILABLE = False
 
 from config import (
-    BUZZER_PIN, UV_LED_PIN, WHITE_LED_PIN,
+    BUZZER_PIN, UV_LED_PIN, WHITE_LED_PIN, SCREEN_WIDTH, SCREEN_HEIGHT,
     DB_PATH, UV_FLASH_DURATION_MS, LORA_SERIAL_PORT,
     DASHBOARD_HOST, DASHBOARD_PORT,
 )
@@ -122,18 +122,18 @@ MUTED_GRAY    = "#7F8C8D"
 
 THEMES: Dict[str, Dict[str, str]] = {
     "dark": {
-        "bg":        "#08111F",
-        "panel":     "#0E1D35",
-        "card":      "#122540",
+        "bg":        "#000000",
+        "panel":     "#0B0B0D",
+        "card":      "#121215",
         "text":      "#ECF0F1",
         "muted":     "#8FA3B8",
         "accent":    "#00D4FF",
         "btn_bg":    "#1282A2",
         "btn_hover": "#0D6782",
         "btn_press": "#08485C",
-        "border":    "#187A99",
-        "nav_bg":    "#0E1D35",
-        "input_bg":  "#0A172B",
+        "border":    "#26262B",
+        "nav_bg":    "#121215",
+        "input_bg":  "#0B0B0D",
     },
     "light": {
         "bg":        "#F1F5F9",
@@ -153,14 +153,14 @@ THEMES: Dict[str, Dict[str, str]] = {
 
 
 def build_stylesheet(theme_name: str) -> str:
-    """Build a high-contrast, TV-readable QSS theme."""
+    """Build cohesive global QSS supporting both dark and light modes."""
     t = THEMES.get(theme_name, THEMES["dark"])
     return f"""
     QMainWindow, QWidget, QDialog {{
         background-color: {t['bg']};
         color: {t['text']};
         font-family: 'Segoe UI', 'Ubuntu', sans-serif;
-        font-size: 12pt;
+        font-size: 9pt;
     }}
     QScrollArea, QScrollArea > QWidget > QWidget {{
         background-color: transparent;
@@ -168,37 +168,31 @@ def build_stylesheet(theme_name: str) -> str:
     }}
     QScrollBar:vertical {{
         background: {t['panel']};
-        width: 12px;
-        border-radius: 6px;
+        width: 6px;
+        border-radius: 3px;
     }}
     QScrollBar::handle:vertical {{
         background: {t['accent']};
-        border-radius: 6px;
-        min-height: 32px;
+        border-radius: 3px;
+        min-height: 20px;
     }}
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
     QFrame[card="true"] {{
         background-color: {t['panel']};
         border: 1px solid {t['border']};
-        border-radius: 12px;
+        border-radius: 7px;
     }}
     QPushButton {{
         background-color: {t['btn_bg']};
         color: #FFFFFF;
         border: 1px solid {t['accent']};
-        border-radius: 10px;
-        padding: 10px 18px;
+        border-radius: 7px;
+        padding: 5px 8px;
         font-weight: 600;
-        font-size: 12pt;
+        font-size: 8.5pt;
     }}
-    QPushButton:hover {{
-        background-color: {t['btn_hover']};
-        border-color: {t['accent']};
-    }}
-    QPushButton:pressed {{
-        background-color: {t['btn_press']};
-        padding-top: 11px;
-    }}
+    QPushButton:hover   {{ background-color: {t['btn_hover']}; }}
+    QPushButton:pressed {{ background-color: {t['btn_press']}; }}
     QPushButton:disabled {{
         background-color: {t['card']};
         color: {t['muted']};
@@ -208,10 +202,10 @@ def build_stylesheet(theme_name: str) -> str:
         background-color: {t['nav_bg']};
         color: {t['text']};
         border: 1px solid {t['border']};
-        border-radius: 10px;
-        font-size: 11pt;
+        border-radius: 7px;
+        font-size: 7pt;
         font-weight: 600;
-        padding: 8px 12px;
+        padding: 4px 2px;
     }}
     QPushButton[role="nav"]:hover {{
         border-color: {t['accent']};
@@ -221,10 +215,10 @@ def build_stylesheet(theme_name: str) -> str:
         background-color: {t['btn_bg']};
         color: #FFFFFF;
         border: 2px solid {t['accent']};
-        border-radius: 12px;
-        font-size: 16pt;
+        border-radius: 9px;
+        font-size: 10pt;
         font-weight: bold;
-        padding: 12px 24px;
+        letter-spacing: 0.5px;
     }}
     QPushButton[role="scan"]:hover {{ background-color: {t['btn_hover']}; }}
     QPushButton[role="secondary"] {{
@@ -232,33 +226,29 @@ def build_stylesheet(theme_name: str) -> str:
         color: {t['text']};
         border: 1px solid {t['border']};
     }}
-    QPushButton[role="secondary"]:hover {{
-        border-color: {t['accent']};
-        color: {t['accent']};
-    }}
+    QPushButton[role="secondary"]:hover {{ border-color: {t['accent']}; }}
     QPushButton[role="danger"] {{
         background-color: #B91C1C;
         color: #FFFFFF;
         border: 1px solid {WARNING_RED};
     }}
-    QPushButton[role="danger"]:hover {{ background-color: #991B1B; }}
     QLabel {{ color: {t['text']}; background: transparent; }}
     QLabel[role="header"] {{
         color: {t['accent']};
-        font-size: 17pt;
+        font-size: 10pt;
         font-weight: bold;
     }}
     QLabel[role="muted"] {{
         color: {t['muted']};
-        font-size: 11pt;
+        font-size: 8pt;
     }}
     QComboBox, QLineEdit, QSpinBox {{
         border: 1px solid {t['border']};
         background-color: {t['input_bg']};
         color: {t['text']};
-        border-radius: 8px;
-        padding: 8px 12px;
-        min-height: 34px;
+        border-radius: 5px;
+        padding: 5px 8px;
+        min-height: 18px;
     }}
     QComboBox:focus, QLineEdit:focus {{ border-color: {t['accent']}; }}
     QComboBox QAbstractItemView {{
@@ -268,22 +258,20 @@ def build_stylesheet(theme_name: str) -> str:
         selection-color: #FFFFFF;
         border: 1px solid {t['accent']};
     }}
-    QComboBox::drop-down {{ border: none; width: 30px; }}
     QTextEdit {{
         border: 1px solid {t['border']};
         background-color: {t['panel']};
         color: {t['text']};
-        border-radius: 8px;
-        padding: 10px;
+        border-radius: 5px;
+        padding: 4px;
     }}
     QProgressBar {{
         border: 1px solid {t['border']};
-        border-radius: 8px;
+        border-radius: 5px;
         background-color: {t['panel']};
         color: {t['text']};
         text-align: center;
-        font-size: 11pt;
-        min-height: 24px;
+        font-size: 8pt;
     }}
     QProgressBar::chunk {{
         background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0,
@@ -293,15 +281,15 @@ def build_stylesheet(theme_name: str) -> str:
     QTabWidget::pane {{
         border: 1px solid {t['border']};
         background-color: {t['panel']};
-        border-radius: 8px;
+        border-radius: 5px;
     }}
     QTabBar::tab {{
         background-color: {t['card']};
         color: {t['muted']};
         border: 1px solid {t['border']};
-        padding: 10px 18px;
+        padding: 4px 10px;
         font-weight: 600;
-        font-size: 11pt;
+        font-size: 8pt;
     }}
     QTabBar::tab:selected {{
         background-color: {t['btn_bg']};
@@ -316,49 +304,41 @@ def build_stylesheet(theme_name: str) -> str:
         selection-background-color: {t['btn_bg']};
         selection-color: #FFFFFF;
     }}
-    QTableWidget::item {{ padding: 8px; }}
     QHeaderView::section {{
         background-color: {t['card']};
         color: {t['accent']};
         border: 1px solid {t['border']};
-        padding: 9px 12px;
+        padding: 3px 5px;
         font-weight: bold;
-        font-size: 11pt;
+        font-size: 8pt;
     }}
     QGroupBox {{
         border: 1px solid {t['border']};
-        border-radius: 12px;
-        margin-top: 18px;
-        padding: 18px 14px 14px 14px;
+        border-radius: 8px;
+        margin-top: 12px;
+        padding: 10px 8px 8px 8px;
         font-weight: bold;
         color: {t['accent']};
     }}
     QGroupBox::title {{
         subcontrol-origin: margin;
         subcontrol-position: top left;
-        left: 14px;
-        padding: 0 8px;
+        left: 10px;
+        padding: 0 6px;
         background-color: {t['bg']};
-        font-size: 11pt;
+        font-size: 8pt;
     }}
-    QCheckBox {{ color: {t['text']}; spacing: 12px; font-size: 11pt; padding: 4px 0; }}
-    QCheckBox::indicator {{ width: 22px; height: 22px; }}
-    QToolTip {{
-        background-color: {t['panel']};
-        color: {t['text']};
-        border: 1px solid {t['border']};
-        padding: 6px 9px;
-    }}
+    QCheckBox {{ color: {t['text']}; spacing: 8px; font-size: 8.5pt; padding: 2px 0; }}
     """
 
 
 def make_badge(text: str, color: str, theme: str = "dark") -> QLabel:
     bg = THEMES[theme]["panel"]
     lbl = QLabel(text)
-    lbl.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
+    lbl.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
     lbl.setStyleSheet(
         f"color: {color}; background-color: {bg}; border: 1px solid {color}; "
-        f"border-radius: 7px; padding: 6px 12px;"
+        f"border-radius: 5px; padding: 2px 7px;"
     )
     lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
     return lbl
@@ -367,8 +347,8 @@ def make_badge(text: str, color: str, theme: str = "dark") -> QLabel:
 def make_nav_button(emoji: str, label: str) -> QPushButton:
     btn = QPushButton(f"{emoji}\n{label}")
     btn.setProperty("role", "nav")
-    btn.setMinimumHeight(60)
-    btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+    btn.setFixedHeight(42)
+    btn.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
     btn.setMinimumWidth(0)
     return btn
 
@@ -380,9 +360,7 @@ class CircularConfidenceGauge(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._confidence = 0.0
-        self.setMinimumSize(112, 112)
-        self.setMaximumSize(220, 220)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.setFixedSize(86, 86)
         self.animation = QPropertyAnimation(self, b"confidence")
         self.animation.setDuration(750)
         self.animation.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -415,15 +393,15 @@ class CircularConfidenceGauge(QWidget):
         else:
             arc_color = QColor(WARNING_RED)
 
-        p.setPen(QPen(QColor("#1B2E45"), 7))
-        p.setBrush(QColor("#0B1628"))
+        p.setPen(QPen(QColor("#26262B"), 7))
+        p.setBrush(QColor("#0B0B0D"))
         p.drawEllipse(rect)
 
         p.setPen(QPen(arc_color, 7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         p.drawArc(rect.adjusted(4, 4, -4, -4), 90 * 16, int(-self._confidence * 360 * 16))
 
         p.setPen(QColor("#FFFFFF"))
-        p.setFont(QFont("Segoe UI", 20, QFont.Weight.Bold))
+        p.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
         p.drawText(rect, Qt.AlignmentFlag.AlignCenter, f"{int(self._confidence * 100)}%")
 
 
@@ -1131,18 +1109,13 @@ class TouchCalibrationWidget(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.reset()
-
-    def _calibration_points(self) -> List[Tuple[int, int]]:
-        width, height = self.width(), self.height()
-        margin = max(36, int(min(width, height) * 0.08))
-        return [
-            (margin, margin),
-            (width - margin, margin),
-            (width - margin, height - margin),
-            (margin, height - margin),
-            (width // 2, height // 2),
+        self.calibration_points = [
+            (36, 36), (SCREEN_WIDTH - 36, 36),
+            (SCREEN_WIDTH - 36, SCREEN_HEIGHT - 36),
+            (36, SCREEN_HEIGHT - 36),
+            (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2),
         ]
+        self.reset()
 
     def reset(self) -> None:
         self.current_point = 0
@@ -1150,34 +1123,31 @@ class TouchCalibrationWidget(QWidget):
         self.update()
 
     def paintEvent(self, event):
-        width, height = self.width(), self.height()
-        points = self._calibration_points()
         p = QPainter(self)
-        p.fillRect(self.rect(), QColor("#08111F"))
-        p.setFont(QFont("Segoe UI", 22, QFont.Weight.Bold))
+        p.fillRect(self.rect(), QColor("#0B0B0D"))
+        p.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
         p.setPen(QColor(NEON_BLUE))
-        p.drawText(QRect(0, 24, width, 42), Qt.AlignmentFlag.AlignCenter, "Touchscreen Calibration")
-        p.setFont(QFont("Segoe UI", 14))
+        p.drawText(QRect(0, 10, SCREEN_WIDTH, 28), Qt.AlignmentFlag.AlignCenter, "Touchscreen Calibration")
+        p.setFont(QFont("Segoe UI", 8))
         p.setPen(QColor("#8FA3B8"))
         p.drawText(
-            QRect(0, 72, width, 32), Qt.AlignmentFlag.AlignCenter,
-            f"Tap crosshair {self.current_point + 1} of {len(points)} (Esc to cancel)"
+            QRect(0, 40, SCREEN_WIDTH, 20), Qt.AlignmentFlag.AlignCenter,
+            f"Tap crosshair {self.current_point + 1} of {len(self.calibration_points)} (Esc to cancel)"
         )
-        if self.current_point < len(points):
-            tx, ty = points[self.current_point]
+        if self.current_point < len(self.calibration_points):
+            tx, ty = self.calibration_points[self.current_point]
             p.setPen(QPen(QColor(SUCCESS_GREEN), 3))
-            p.drawEllipse(tx - 22, ty - 22, 44, 44)
-            p.drawLine(tx - 34, ty, tx + 34, ty)
-            p.drawLine(tx, ty - 34, tx, ty + 34)
+            p.drawEllipse(tx - 15, ty - 15, 30, 30)
+            p.drawLine(tx - 22, ty, tx + 22, ty)
+            p.drawLine(tx, ty - 22, tx, ty + 22)
 
     def mousePressEvent(self, event):
-        points = self._calibration_points()
-        if self.current_point < len(points):
-            tx, ty = points[self.current_point]
+        if self.current_point < len(self.calibration_points):
+            tx, ty = self.calibration_points[self.current_point]
             pos = event.position()
             self.deltas.append((pos.x() - tx, pos.y() - ty))
             self.current_point += 1
-        if self.current_point >= len(points):
+        if self.current_point >= len(self.calibration_points):
             dx = round(sum(d[0] for d in self.deltas) / len(self.deltas), 2)
             dy = round(sum(d[1] for d in self.deltas) / len(self.deltas), 2)
             cal_data = {"dx": dx, "dy": dy, "calibrated_at": datetime.now().isoformat()}
@@ -1194,12 +1164,12 @@ class TouchCalibrationWidget(QWidget):
 
 # ─────────────────────────────────────────────────────────────────────────────
 class MainWindow(QMainWindow):
-    """Medcheck Pi Pharmacy Counter Application for widescreen and desktop displays."""
+    """Medcheck Pi Pharmacy Counter Application — resizable Pi HDMI & desktop UI."""
 
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Medcheck Pi — Counterfeit Medicine Detector")
-        self.resize(1280, 720)
+        self.resize(max(SCREEN_WIDTH, 960), max(SCREEN_HEIGHT, 720))
 
         # Core managers & real verification engine
         self.settings        = AppSettings()
@@ -1332,12 +1302,12 @@ class MainWindow(QMainWindow):
     def setup_main_screen(self):
         screen = QWidget()
         root = QVBoxLayout(screen)
-        root.setContentsMargins(24, 18, 24, 18)
-        root.setSpacing(14)
+        root.setContentsMargins(10, 8, 10, 8)
+        root.setSpacing(8)
 
-        # Minimal status header; all navigation and actions stay in the bottom bars.
+        # Full-width top bar: status badges on the left, navigation on the right
         hdr = QHBoxLayout()
-        hdr.setSpacing(12)
+        hdr.setSpacing(6)
         title = QLabel("⚕ MEDCHECK PI")
         title.setProperty("role", "header")
 
@@ -1350,167 +1320,135 @@ class MainWindow(QMainWindow):
         hdr.addWidget(self.backend_badge)
         hdr.addWidget(self.cam_badge)
         hdr.addWidget(self.network_indicator)
-        root.addLayout(hdr)
 
-        # Keep readiness information visible without putting controls above the camera.
-        checks_card = QFrame()
-        checks_card.setProperty("card", True)
-        checks_row = QHBoxLayout(checks_card)
-        checks_row.setContentsMargins(12, 8, 12, 8)
-        checks_row.setSpacing(10)
-
-        self.check_labels: Dict[str, QLabel] = {}
-        for code in ["QR", "UV", "PKG", "OCR", "SEAL"]:
-            lbl = QLabel()
-            lbl.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
-            lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            lbl.setMinimumHeight(38)
-            self.check_labels[code] = lbl
-            checks_row.addWidget(lbl)
-
-        self.btn_uv_pair = QPushButton("🔆 +UV")
-        self.btn_uv_pair.setProperty("role", "secondary")
-        self.btn_uv_pair.setMinimumHeight(58)
-        self.btn_uv_pair.setToolTip("Optional: attach a 365nm UV frame photo")
-        self.btn_uv_pair.clicked.connect(self.load_uv_frame_dialog)
-
-        # Preview card
-        cam_card = QFrame()
-        cam_card.setObjectName("cameraPreviewCard")
-        cam_card.setProperty("card", True)
-        cam_card.setMinimumHeight(260)
-        cam_layout = QVBoxLayout(cam_card)
-        cam_layout.setContentsMargins(12, 12, 12, 12)
-
-        self.preview_label = QLabel("No Camera Connected\nTap 📂 Image below to load a real packaging photo")
-        self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview_label.setWordWrap(True)
-        self.preview_label.setStyleSheet("color: #B8C7D9; font-size: 17pt; border: none;")
-        self.preview_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        cam_layout.addWidget(self.preview_label)
-        root.addWidget(cam_card, stretch=1)
-        root.addWidget(checks_card)
-
-        # Primary action row
-        act = QHBoxLayout()
-        act.setSpacing(12)
-        self.scan_button = QPushButton("▶  START INSPECTION")
-        self.scan_button.setProperty("role", "scan")
-        self.scan_button.setMinimumHeight(66)
-        self.scan_button.clicked.connect(self.start_scan)
-
-        self.btn_load_img = QPushButton("📂 Image")
-        self.btn_load_img.setProperty("role", "secondary")
-        self.btn_load_img.setMinimumHeight(58)
-        self.btn_load_img.clicked.connect(self.load_packaging_image_dialog)
-
-        self.btn_live_cam = QPushButton("📷 Live")
-        self.btn_live_cam.setProperty("role", "secondary")
-        self.btn_live_cam.setMinimumHeight(58)
-        self.btn_live_cam.setToolTip("Return to live camera feed")
-        self.btn_live_cam.clicked.connect(self.camera_thread.clear_loaded_images)
-        self.btn_live_cam.hide()
-
-        self.btn_enroll_ref = QPushButton("📌 Ref")
-        self.btn_enroll_ref.setProperty("role", "secondary")
-        self.btn_enroll_ref.setMinimumHeight(58)
-        self.btn_enroll_ref.setToolTip("Enroll current genuine image as packaging reference template")
-        self.btn_enroll_ref.clicked.connect(self.enroll_current_reference)
-
-        act.addWidget(self.scan_button, stretch=3)
-        for button in (self.btn_load_img, self.btn_live_cam, self.btn_enroll_ref, self.btn_uv_pair):
-            act.addWidget(button, stretch=1)
-        root.addLayout(act)
-
-        # Bottom navigation bar
         nav = QHBoxLayout()
-        nav.setSpacing(10)
+        nav.setSpacing(8)
         for emoji, label, slot in [
             ("🕐", "History",  lambda: (self.refresh_history(), self.stacked_widget.setCurrentIndex(4))),
             ("📦", "Batch",    lambda: self.stacked_widget.setCurrentIndex(2)),
             ("📊", "Stats",    lambda: (self.update_statistics(), self.stacked_widget.setCurrentIndex(7))),
             ("🗄", "Registry", lambda: (self.refresh_registry_views(), self.stacked_widget.setCurrentIndex(8))),
             ("⚙",  "Settings", lambda: self.stacked_widget.setCurrentIndex(3)),
-            ("📖", "Help",     lambda: self.stacked_widget.setCurrentIndex(6)),
         ]:
             b = make_nav_button(emoji, label)
             b.clicked.connect(slot)
             nav.addWidget(b)
-        root.addLayout(nav)
+        btn_learn = QPushButton("?")
+        btn_learn.setProperty("role", "nav")
+        btn_learn.setFixedHeight(42)
+        btn_learn.setMinimumWidth(42)
+        btn_learn.setToolTip("How Medcheck Pi works")
+        btn_learn.clicked.connect(lambda: self.stacked_widget.setCurrentIndex(6))
+        nav.addWidget(btn_learn)
+        hdr.addLayout(nav)
+        root.addLayout(hdr)
+
+        # Expanded camera on the bottom-left and controls on the right
+        cockpit = QHBoxLayout()
+        cockpit.setContentsMargins(0, 0, 0, 0)
+        cockpit.setSpacing(10)
+
+        cam_card = QFrame()
+        cam_card.setProperty("card", True)
+        cam_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        cam_card.setStyleSheet(
+            f"background-color: #000000; border: 1px solid #26262B; border-radius: 7px;"
+        )
+        cam_layout = QVBoxLayout(cam_card)
+        cam_layout.setContentsMargins(0, 0, 0, 0)
+        cam_layout.setSpacing(0)
+
+        self.preview_label = QLabel("No Camera Connected\nTap 📂 Image to load a real packaging photo")
+        self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.preview_label.setWordWrap(True)
+        self.preview_label.setStyleSheet("color: #7FA7C4; background: #000000; font-size: 9pt; border: none;")
+        self.preview_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        cam_layout.addWidget(self.preview_label)
+        cockpit.addWidget(cam_card, 72)
+
+        right = QVBoxLayout()
+        right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(8)
+
+        self.scan_button = QPushButton("▶  5-POINT SCAN")
+        self.scan_button.setProperty("role", "scan")
+        self.scan_button.setMinimumHeight(76)
+        self.scan_button.clicked.connect(self.start_scan)
+        right.addWidget(self.scan_button)
+
+        self.btn_uv_pair = QPushButton("🔆 +UV")
+        self.btn_uv_pair.setProperty("role", "secondary")
+        self.btn_uv_pair.setMinimumHeight(48)
+        self.btn_uv_pair.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+        self.btn_uv_pair.setToolTip("Optional: attach a 365nm UV frame photo")
+        self.btn_uv_pair.clicked.connect(self.load_uv_frame_dialog)
+        right.addWidget(self.btn_uv_pair)
+
+        self.btn_load_img = QPushButton("📂 Image")
+        self.btn_load_img.setProperty("role", "secondary")
+        self.btn_load_img.setMinimumHeight(48)
+        self.btn_load_img.clicked.connect(self.load_packaging_image_dialog)
+        right.addWidget(self.btn_load_img)
+
+        self.btn_enroll_ref = QPushButton("📌 Ref")
+        self.btn_enroll_ref.setProperty("role", "secondary")
+        self.btn_enroll_ref.setMinimumHeight(48)
+        self.btn_enroll_ref.setToolTip("Enroll current genuine image as packaging reference template")
+        self.btn_enroll_ref.clicked.connect(self.enroll_current_reference)
+        right.addWidget(self.btn_enroll_ref)
+
+        self.btn_live_cam = QPushButton("📷 Live")
+        self.btn_live_cam.setProperty("role", "secondary")
+        self.btn_live_cam.setMinimumHeight(48)
+        self.btn_live_cam.setToolTip("Return to live camera feed")
+        self.btn_live_cam.clicked.connect(self.camera_thread.clear_loaded_images)
+        self.btn_live_cam.hide()
+        right.addWidget(self.btn_live_cam)
+
+        right.addStretch(1)
+        right_widget = QWidget()
+        right_widget.setLayout(right)
+        right_widget.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
+        right_widget.setMinimumWidth(220)
+        cockpit.addWidget(right_widget, 28)
+
+        root.addLayout(cockpit, 1)
+        self.check_labels: Dict[str, QLabel] = {}
 
         self.stacked_widget.addWidget(screen)
 
     def update_check_badges(self) -> None:
-        theme = self.settings.get_theme()
-        bg = THEMES[theme]["card"]
-        backend = self.settings.get_backend()
-        api_key = self.settings.get_roboflow_api_key()
-
-        qr_ready = ve.ZXING_AVAILABLE or ve.PYZBAR_AVAILABLE or CV2_AVAILABLE
-        ocr_ready = bool(self.settings.get_gemini_api_key())
-        uv_hw = True  # All sensors always available
-        pkg_ready = (
-            backend == "local_cv"
-            or (backend == "yolo" and ve.YOLO_AVAILABLE and os.path.exists(self.settings.get_yolo_model_path() or ""))
-            or (backend == "roboflow" and bool(api_key and self.settings.get_roboflow_model()))
-            or (backend == "roboflow_workflow" and bool(api_key and self.settings.get_roboflow_workspace() and self.settings.get_roboflow_workflow_id()))
-        )
-
-        defs = [
-            ("QR",   "1·QR",   self.settings.is_qr_check_enabled(),     qr_ready,  "Off", "No Dec"),
-            ("UV",   "2·UV",   self.settings.is_uv_check_enabled(),     uv_hw,     "Off", "No LED"),
-            ("PKG",  "3·PKG",  self.settings.is_pkg_check_enabled(),    pkg_ready, "Off", "CV Only"),
-            ("OCR",  "4·OCR",  self.settings.is_ocr_check_enabled(),    ocr_ready, "Off", "No Key"),
-            ("SEAL", "5·SEAL", self.settings.is_tamper_check_enabled(), True,      "Off", "Warn"),
-        ]
-        for code, title, enabled, ready, off_txt, warn_txt in defs:
-            lbl = self.check_labels.get(code)
-            if not lbl:
-                continue
-            if not enabled:
-                text, color = f"⊘ {title} {off_txt}", MUTED_GRAY
-            elif ready:
-                text, color = f"✔ {title}", SUCCESS_GREEN
-            else:
-                text, color = f"◐ {title} ({warn_txt})", ALERT_AMBER
-            lbl.setText(text)
-            lbl.setStyleSheet(
-                f"color: {color}; background-color: {bg}; border: 1px solid {color}; "
-                f"border-radius: 7px; padding: 8px 12px; font-size: 11pt; font-weight: 700;"
-            )
+        # The five decorative pillar pills are intentionally omitted from the
+        # scanner cockpit. Keep this hook for theme/refresh compatibility.
+        return
 
     # ─── Screen 1: Scan Results ───────────────────────────────────────────────
     def setup_results_screen(self):
         screen = QWidget()
         root = QVBoxLayout(screen)
-        root.setContentsMargins(24, 18, 24, 18)
-        root.setSpacing(14)
+        root.setContentsMargins(10, 8, 10, 8)
+        root.setSpacing(8)
 
         self.result_verdict = QLabel("INSPECTION READY")
-        self.result_verdict.setFont(QFont("Segoe UI", 22, QFont.Weight.Bold))
+        self.result_verdict.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
         self.result_verdict.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.result_verdict.setWordWrap(True)
-        self.result_verdict.setMinimumHeight(64)
+        self.result_verdict.setMinimumHeight(34)
         root.addWidget(self.result_verdict)
 
         self.guidance_label = QLabel("")
-        self.guidance_label.setFont(QFont("Segoe UI", 13))
+        self.guidance_label.setFont(QFont("Segoe UI", 8))
         self.guidance_label.setWordWrap(True)
-        self.guidance_label.setMinimumHeight(52)
+        self.guidance_label.setMinimumHeight(28)
         root.addWidget(self.guidance_label)
 
         mid = QHBoxLayout()
-        mid.setSpacing(20)
+        mid.setSpacing(8)
 
         self.result_image = QLabel()
-        self.result_image.setMinimumSize(220, 160)
-        self.result_image.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.result_image.setStyleSheet(
-            f"border: 2px solid {ACCENT_BLUE}; border-radius: 12px; background: #000;"
-        )
+        self.result_image.setFixedSize(116, 92)
+        self.result_image.setStyleSheet(f"border: 1px solid {ACCENT_BLUE}; border-radius: 5px; background: #000;")
         self.result_image.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        mid.addWidget(self.result_image, stretch=2)
+        mid.addWidget(self.result_image)
 
         self.confidence_gauge = CircularConfidenceGauge()
         mid.addWidget(self.confidence_gauge, alignment=Qt.AlignmentFlag.AlignVCenter)
@@ -1520,16 +1458,16 @@ class MainWindow(QMainWindow):
         pillar_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         pillar_inner = QWidget()
         p_layout = QVBoxLayout(pillar_inner)
-        p_layout.setContentsMargins(8, 8, 12, 8)
-        p_layout.setSpacing(10)
+        p_layout.setContentsMargins(2, 2, 4, 2)
+        p_layout.setSpacing(5)
 
         self.pillar_keys = ["batch_qr", "covert_uv", "packaging", "typography_ocr", "physical_tamper"]
         self.pillar_buttons: List[QPushButton] = []
         for idx, (pkey, short_name) in enumerate(zip(self.pillar_keys, ["1·QR", "2·UV", "3·PKG", "4·OCR", "5·SEAL"])):
             btn = QPushButton(f"⏳ {short_name}")
-            btn.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
-            btn.setMinimumHeight(48)
-            btn.setStyleSheet("text-align: left; padding: 10px 14px; border-radius: 9px;")
+            btn.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+            btn.setMinimumHeight(26)
+            btn.setStyleSheet("text-align: left; padding: 5px 8px; border-radius: 5px;")
             btn.setToolTip("Tap for full inspection telemetry")
             btn.clicked.connect(lambda _=False, k=pkey: self.show_pillar_detail(k))
             p_layout.addWidget(btn)
@@ -1540,7 +1478,7 @@ class MainWindow(QMainWindow):
         root.addLayout(mid, stretch=1)
 
         btns = QHBoxLayout()
-        btns.setSpacing(12)
+        btns.setSpacing(8)
         for label, role, slot in [
             ("📄 Export PDF", "default",   self.export_result),
             ("💬 Feedback",   "secondary", self.show_feedback_dialog),
@@ -1548,7 +1486,7 @@ class MainWindow(QMainWindow):
         ]:
             b = QPushButton(label)
             b.setProperty("role", role)
-            b.setMinimumHeight(58)
+            b.setMinimumHeight(34)
             b.clicked.connect(slot)
             btns.addWidget(b)
         root.addLayout(btns)
@@ -1559,8 +1497,8 @@ class MainWindow(QMainWindow):
     def setup_batch_scan_screen(self):
         screen = QWidget()
         root = QVBoxLayout(screen)
-        root.setContentsMargins(24, 18, 24, 18)
-        root.setSpacing(14)
+        root.setContentsMargins(12, 8, 12, 8)
+        root.setSpacing(8)
 
         hdr_lbl = QLabel("📦  BATCH MEDICINE INSPECTION")
         hdr_lbl.setProperty("role", "header")
@@ -1569,28 +1507,28 @@ class MainWindow(QMainWindow):
         folder_card = QFrame()
         folder_card.setProperty("card", True)
         fl = QHBoxLayout(folder_card)
-        fl.setContentsMargins(16, 12, 16, 12)
-        fl.setSpacing(14)
+        fl.setContentsMargins(10, 7, 10, 7)
+        fl.setSpacing(8)
         self.batch_folder_label = QLabel("No folder selected")
         self.batch_folder_label.setProperty("role", "muted")
         self.batch_folder_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         btn_choose = QPushButton("📂 Browse")
-        btn_choose.setMinimumHeight(48)
+        btn_choose.setFixedSize(84, 30)
         btn_choose.clicked.connect(self.choose_batch_folder)
         fl.addWidget(self.batch_folder_label)
         fl.addWidget(btn_choose)
         root.addWidget(folder_card)
 
         ctrl = QHBoxLayout()
-        ctrl.setSpacing(12)
+        ctrl.setSpacing(6)
         self.btn_run_batch = QPushButton("▶  RUN BATCH 5-POINT SCAN")
         self.btn_run_batch.setProperty("role", "scan")
-        self.btn_run_batch.setMinimumHeight(60)
+        self.btn_run_batch.setMinimumHeight(36)
         self.btn_run_batch.clicked.connect(self.run_batch_scan)
 
         self.btn_cancel_batch = QPushButton("✖ Stop")
         self.btn_cancel_batch.setProperty("role", "danger")
-        self.btn_cancel_batch.setMinimumHeight(60)
+        self.btn_cancel_batch.setFixedSize(68, 36)
         self.btn_cancel_batch.setEnabled(False)
         self.btn_cancel_batch.clicked.connect(self.cancel_batch_scan)
 
@@ -1599,29 +1537,29 @@ class MainWindow(QMainWindow):
         root.addLayout(ctrl)
 
         self.batch_progress = QProgressBar()
-        self.batch_progress.setMinimumHeight(28)
+        self.batch_progress.setMinimumHeight(18)
         root.addWidget(self.batch_progress)
 
         self.batch_summary = QTextEdit()
         self.batch_summary.setReadOnly(True)
-        self.batch_summary.setFont(QFont("Consolas", 12))
+        self.batch_summary.setFont(QFont("Consolas", 8))
         self.batch_summary.setPlaceholderText("Real verification output for each image will appear here…")
         root.addWidget(self.batch_summary, stretch=1)
 
         btn_back = QPushButton("← Back")
         btn_back.setProperty("role", "secondary")
-        btn_back.setMinimumHeight(48)
+        btn_back.setMinimumHeight(32)
         btn_back.clicked.connect(lambda: self.stacked_widget.setCurrentIndex(0))
         root.addWidget(btn_back)
 
         self.stacked_widget.addWidget(screen)
 
-    # ─── Screen 3: Settings ───────────────────────────────────────────────────
+    # ─── Screen 3: Settings (Scrollable for compact and large displays) ───────
     def setup_settings_screen(self):
         screen = QWidget()
         root = QVBoxLayout(screen)
-        root.setContentsMargins(24, 18, 24, 18)
-        root.setSpacing(14)
+        root.setContentsMargins(12, 8, 12, 8)
+        root.setSpacing(8)
 
         hdr = QLabel("⚙  SETTINGS & HARDWARE CONFIG")
         hdr.setProperty("role", "header")
@@ -1632,15 +1570,15 @@ class MainWindow(QMainWindow):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         inner = QWidget()
         sl = QVBoxLayout(inner)
-        sl.setContentsMargins(8, 8, 16, 8)
-        sl.setSpacing(16)
+        sl.setContentsMargins(2, 4, 8, 4)
+        sl.setSpacing(10)
 
         # Group 1: AI Engine & Roboflow / YOLO
         ai_group = QGroupBox("AI Verification Backend")
         ai_gl = QGridLayout(ai_group)
-        ai_gl.setContentsMargins(16, 22, 16, 16)
-        ai_gl.setHorizontalSpacing(18)
-        ai_gl.setVerticalSpacing(14)
+        ai_gl.setContentsMargins(10, 14, 10, 10)
+        ai_gl.setHorizontalSpacing(10)
+        ai_gl.setVerticalSpacing(8)
 
         ai_gl.addWidget(QLabel("Backend:"), 0, 0)
         self.backend_combo = QComboBox()
@@ -1654,7 +1592,7 @@ class MainWindow(QMainWindow):
         env_note = " (from ENV)" if self.settings.is_roboflow_key_from_env() else ""
         ai_gl.addWidget(QLabel(f"API Key{env_note}:"), 1, 0)
         key_row = QHBoxLayout()
-        key_row.setSpacing(8)
+        key_row.setSpacing(4)
         self.rf_key_input = QLineEdit()
         self.rf_key_input.setPlaceholderText("ROBOFLOW_API_KEY env or paste key")
         self.rf_key_input.setEchoMode(QLineEdit.EchoMode.Password)
@@ -1663,7 +1601,7 @@ class MainWindow(QMainWindow):
         self.rf_key_input.textChanged.connect(self.settings.set_roboflow_api_key)
         btn_eye = QPushButton("👁")
         btn_eye.setProperty("role", "secondary")
-        btn_eye.setMinimumSize(44, 44)
+        btn_eye.setFixedSize(28, 26)
         btn_eye.setCheckable(True)
         btn_eye.toggled.connect(
             lambda on: self.rf_key_input.setEchoMode(
@@ -1697,14 +1635,14 @@ class MainWindow(QMainWindow):
 
         ai_gl.addWidget(QLabel("YOLO Weights:"), 5, 0)
         yolo_row = QHBoxLayout()
-        yolo_row.setSpacing(8)
+        yolo_row.setSpacing(4)
         self.yolo_path_input = QLineEdit()
         self.yolo_path_input.setPlaceholderText("Path to best.pt / .onnx")
         self.yolo_path_input.setText(self.settings.get_yolo_model_path())
         self.yolo_path_input.textChanged.connect(self.settings.set_yolo_model_path)
         btn_yolo = QPushButton("…")
         btn_yolo.setProperty("role", "secondary")
-        btn_yolo.setMinimumSize(44, 44)
+        btn_yolo.setFixedSize(28, 26)
         btn_yolo.clicked.connect(self.browse_yolo_weights)
         yolo_row.addWidget(self.yolo_path_input)
         yolo_row.addWidget(btn_yolo)
@@ -1713,7 +1651,7 @@ class MainWindow(QMainWindow):
         gem_env_note = " (from ENV)" if self.settings.is_gemini_key_from_env() else ""
         ai_gl.addWidget(QLabel(f"Gemini OCR Key{gem_env_note}:"), 6, 0)
         gem_row = QHBoxLayout()
-        gem_row.setSpacing(8)
+        gem_row.setSpacing(4)
         self.gemini_key_input = QLineEdit()
         self.gemini_key_input.setPlaceholderText("GEMINI_API_KEY env or paste key")
         self.gemini_key_input.setEchoMode(QLineEdit.EchoMode.Password)
@@ -1722,7 +1660,7 @@ class MainWindow(QMainWindow):
         self.gemini_key_input.textChanged.connect(self.settings.set_gemini_api_key)
         btn_gem_eye = QPushButton("👁")
         btn_gem_eye.setProperty("role", "secondary")
-        btn_gem_eye.setMinimumSize(44, 44)
+        btn_gem_eye.setFixedSize(28, 26)
         btn_gem_eye.setCheckable(True)
         btn_gem_eye.toggled.connect(
             lambda on: self.gemini_key_input.setEchoMode(
@@ -1738,9 +1676,9 @@ class MainWindow(QMainWindow):
         # Group 2: 5 Checks Active Toggles
         chk_group = QGroupBox("Active Verification Pillars")
         chk_gl = QGridLayout(chk_group)
-        chk_gl.setContentsMargins(16, 22, 16, 16)
-        chk_gl.setHorizontalSpacing(18)
-        chk_gl.setVerticalSpacing(14)
+        chk_gl.setContentsMargins(10, 14, 10, 10)
+        chk_gl.setHorizontalSpacing(10)
+        chk_gl.setVerticalSpacing(7)
 
         toggles = [
             ("1. Batch QR",      self.settings.is_qr_check_enabled,     self.settings.set_qr_check_enabled),
@@ -1759,8 +1697,8 @@ class MainWindow(QMainWindow):
         # Group 3: Online Verification & Webhook Sync
         net_group = QGroupBox("External Verification & Webhook Sync")
         net_gl = QVBoxLayout(net_group)
-        net_gl.setContentsMargins(16, 22, 16, 16)
-        net_gl.setSpacing(12)
+        net_gl.setContentsMargins(10, 14, 10, 10)
+        net_gl.setSpacing(8)
 
         cb_fda = QCheckBox("Enable OpenFDA Online NDC Lookup (free public API)")
         cb_fda.setChecked(self.settings.is_openfda_enabled())
@@ -1782,9 +1720,9 @@ class MainWindow(QMainWindow):
         # Group 4: Appearance & System Actions
         sys_group = QGroupBox("Appearance & System")
         sys_gl = QGridLayout(sys_group)
-        sys_gl.setContentsMargins(16, 22, 16, 16)
-        sys_gl.setHorizontalSpacing(18)
-        sys_gl.setVerticalSpacing(14)
+        sys_gl.setContentsMargins(10, 14, 10, 10)
+        sys_gl.setHorizontalSpacing(10)
+        sys_gl.setVerticalSpacing(8)
 
         sys_gl.addWidget(QLabel("Theme:"), 0, 0)
         self.theme_combo = QComboBox()
@@ -1797,22 +1735,22 @@ class MainWindow(QMainWindow):
 
         btn_cal = QPushButton("🎯 Calibration")
         btn_cal.setProperty("role", "secondary")
-        btn_cal.setMinimumHeight(48)
+        btn_cal.setMinimumHeight(32)
         btn_cal.clicked.connect(lambda: (self.calibration_widget.reset(), self.stacked_widget.setCurrentIndex(5)))
 
         btn_learn = QPushButton("📖 How It Works")
         btn_learn.setProperty("role", "secondary")
-        btn_learn.setMinimumHeight(48)
+        btn_learn.setMinimumHeight(32)
         btn_learn.clicked.connect(lambda: self.stacked_widget.setCurrentIndex(6))
 
         btn_clear = QPushButton("🗑 Clear Logs")
         btn_clear.setProperty("role", "danger")
-        btn_clear.setMinimumHeight(48)
+        btn_clear.setMinimumHeight(32)
         btn_clear.clicked.connect(self.clear_history)
 
         btn_about = QPushButton("ℹ About")
         btn_about.setProperty("role", "secondary")
-        btn_about.setMinimumHeight(48)
+        btn_about.setMinimumHeight(32)
         btn_about.clicked.connect(self.show_help)
 
         sys_gl.addWidget(btn_cal,   1, 0)
@@ -1825,9 +1763,9 @@ class MainWindow(QMainWindow):
         # ---- HAL Sensor Status Group ----
         hw_group = QGroupBox('Hardware Sensors (Live Status)')
         hw_gl = QGridLayout(hw_group)
-        hw_gl.setContentsMargins(16, 22, 16, 16)
-        hw_gl.setHorizontalSpacing(18)
-        hw_gl.setVerticalSpacing(14)
+        hw_gl.setContentsMargins(10, 14, 10, 10)
+        hw_gl.setHorizontalSpacing(10)
+        hw_gl.setVerticalSpacing(7)
         self._sensor_labels: dict = {}
         for col_idx, (key, disp) in enumerate([
             ('uv_index',      'UV Index'),
@@ -1838,9 +1776,9 @@ class MainWindow(QMainWindow):
             ('item_present',  'Item Detected'),
         ]):
             lbl = QLabel(disp + ':')
-            lbl.setFont(QFont('Segoe UI', 11, QFont.Weight.Bold))
+            lbl.setFont(QFont('Segoe UI', 7, QFont.Weight.Bold))
             val = QLabel('N/A')
-            val.setFont(QFont('Segoe UI', 12))
+            val.setFont(QFont('Segoe UI', 8))
             val.setObjectName(f'sensor_{key}')
             row = col_idx // 2
             col_offset = (col_idx % 2) * 2
@@ -1849,12 +1787,12 @@ class MainWindow(QMainWindow):
             self._sensor_labels[key] = val
         btn_refresh_hw = QPushButton('🔄 Refresh Sensor Readings')
         btn_refresh_hw.setProperty('role', 'secondary')
-        btn_refresh_hw.setMinimumHeight(48)
+        btn_refresh_hw.setMinimumHeight(28)
         btn_refresh_hw.clicked.connect(self._update_sensor_status_ui)
         hw_gl.addWidget(btn_refresh_hw, 3, 0, 1, 4)
 
         dash_lbl = QLabel(f"Network Dashboard: {self.dashboard.url}")
-        dash_lbl.setFont(QFont('Segoe UI', 11, QFont.Weight.Bold))
+        dash_lbl.setFont(QFont('Segoe UI', 8, QFont.Weight.Bold))
         dash_lbl.setStyleSheet('color: #00D4FF;')
         dash_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         hw_gl.addWidget(dash_lbl, 4, 0, 1, 4)
@@ -1864,7 +1802,7 @@ class MainWindow(QMainWindow):
 
         btn_back = QPushButton("← Back to Scanner")
         btn_back.setProperty("role", "secondary")
-        btn_back.setMinimumHeight(48)
+        btn_back.setMinimumHeight(32)
         btn_back.clicked.connect(lambda: (self.update_check_badges(), self.refresh_header_badges(), self.stacked_widget.setCurrentIndex(0)))
         root.addWidget(btn_back)
 
@@ -1874,8 +1812,8 @@ class MainWindow(QMainWindow):
     def setup_history_screen(self):
         screen = QWidget()
         root = QVBoxLayout(screen)
-        root.setContentsMargins(24, 18, 24, 18)
-        root.setSpacing(14)
+        root.setContentsMargins(12, 8, 12, 8)
+        root.setSpacing(8)
 
         hdr = QLabel("🕐  INSPECTION HISTORY")
         hdr.setProperty("role", "header")
@@ -1885,14 +1823,14 @@ class MainWindow(QMainWindow):
         self.history_scroll.setWidgetResizable(True)
         self.history_content = QWidget()
         self.history_layout = QVBoxLayout(self.history_content)
-        self.history_layout.setContentsMargins(8, 8, 14, 8)
-        self.history_layout.setSpacing(12)
+        self.history_layout.setContentsMargins(2, 2, 6, 2)
+        self.history_layout.setSpacing(7)
         self.history_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.history_scroll.setWidget(self.history_content)
         root.addWidget(self.history_scroll, stretch=1)
 
         btns = QHBoxLayout()
-        btns.setSpacing(12)
+        btns.setSpacing(6)
         for label, role, slot in [
             ("💾 Export CSV", "default",   self.export_history_csv),
             ("🔄 Refresh",    "secondary", self.refresh_history),
@@ -1900,7 +1838,7 @@ class MainWindow(QMainWindow):
         ]:
             b = QPushButton(label)
             b.setProperty("role", role)
-            b.setMinimumHeight(52)
+            b.setMinimumHeight(32)
             b.clicked.connect(slot)
             btns.addWidget(b)
         root.addLayout(btns)
@@ -1919,8 +1857,8 @@ class MainWindow(QMainWindow):
     def setup_educational_screen(self):
         screen = QWidget()
         root = QVBoxLayout(screen)
-        root.setContentsMargins(24, 18, 24, 18)
-        root.setSpacing(14)
+        root.setContentsMargins(12, 8, 12, 8)
+        root.setSpacing(8)
 
         hdr = QLabel("📖  HOW MEDCHECK PI WORKS")
         hdr.setProperty("role", "header")
@@ -1944,7 +1882,7 @@ class MainWindow(QMainWindow):
             <li><b>UV Emitter:</b> 365 nm UV-A LED on GPIO 23</li>
             <li><b>White Illuminator:</b> Diffuse white LED ring on GPIO 24</li>
             <li><b>Audio Alert:</b> Piezo buzzer on GPIO 18 + offline pyttsx3 TTS</li>
-            <li><b>Display:</b> Responsive PyQt6 interface for widescreen HDMI or touchscreen output</li>
+            <li><b>Touch UI:</b> Resizable cockpit with touch-friendly controls for laptop and HDMI displays</li>
             </ul>"""),
             ("Env Config", """
             <p><b>Environment Variables (Recommended for Secrets):</b></p>
@@ -1959,10 +1897,10 @@ class MainWindow(QMainWindow):
         ]:
             tab = QWidget()
             tl = QVBoxLayout(tab)
-            tl.setContentsMargins(12, 12, 12, 12)
+            tl.setContentsMargins(6, 6, 6, 6)
             te = QTextEdit()
             te.setReadOnly(True)
-            te.setFont(QFont("Segoe UI", 13))
+            te.setFont(QFont("Segoe UI", 8))
             te.setHtml(html)
             tl.addWidget(te)
             tabs.addTab(tab, tab_name)
@@ -1971,7 +1909,7 @@ class MainWindow(QMainWindow):
 
         btn_back = QPushButton("← Back")
         btn_back.setProperty("role", "secondary")
-        btn_back.setMinimumHeight(48)
+        btn_back.setMinimumHeight(32)
         btn_back.clicked.connect(lambda: self.stacked_widget.setCurrentIndex(0))
         root.addWidget(btn_back)
 
@@ -1981,8 +1919,8 @@ class MainWindow(QMainWindow):
     def setup_stats_screen(self):
         screen = QWidget()
         root = QVBoxLayout(screen)
-        root.setContentsMargins(24, 18, 24, 18)
-        root.setSpacing(14)
+        root.setContentsMargins(12, 8, 12, 8)
+        root.setSpacing(8)
 
         hdr = QLabel("📊  PHARMACY COUNTER STATISTICS")
         hdr.setProperty("role", "header")
@@ -1991,7 +1929,7 @@ class MainWindow(QMainWindow):
         grid_w = QWidget()
         grid = QGridLayout(grid_w)
         grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(12)
+        grid.setSpacing(6)
 
         self.stat_cards: Dict[str, QLabel] = {}
         metrics = [
@@ -2008,13 +1946,13 @@ class MainWindow(QMainWindow):
                 f"background-color: transparent; border: 1px solid {color}; border-radius: 6px;"
             )
             cl = QVBoxLayout(card)
-            cl.setContentsMargins(14, 12, 14, 12)
-            cl.setSpacing(8)
+            cl.setContentsMargins(6, 5, 6, 5)
+            cl.setSpacing(3)
             top = QLabel(label)
-            top.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+            top.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
             top.setStyleSheet(f"color: {color};")
             val = QLabel("0")
-            val.setFont(QFont("Segoe UI", 22, QFont.Weight.Bold))
+            val.setFont(QFont("Segoe UI", 14, QFont.Weight.Bold))
             val.setAlignment(Qt.AlignmentFlag.AlignCenter)
             cl.addWidget(top)
             cl.addWidget(val)
@@ -2028,18 +1966,18 @@ class MainWindow(QMainWindow):
         self.stats_table.setHorizontalHeaderLabels(["Metric", "Count"])
         self.stats_table.horizontalHeader().setStretchLastSection(True)
         self.stats_table.verticalHeader().setVisible(False)
-        self.stats_table.setFont(QFont("Segoe UI", 12))
+        self.stats_table.setFont(QFont("Segoe UI", 8))
         self.stats_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         root.addWidget(self.stats_table, stretch=1)
 
         btn_row = QHBoxLayout()
-        btn_row.setSpacing(12)
+        btn_row.setSpacing(6)
         btn_csv = QPushButton("💾 Export CSV")
-        btn_csv.setMinimumHeight(48)
+        btn_csv.setMinimumHeight(32)
         btn_csv.clicked.connect(self.export_stats_csv)
         btn_back = QPushButton("← Back")
         btn_back.setProperty("role", "secondary")
-        btn_back.setMinimumHeight(48)
+        btn_back.setMinimumHeight(32)
         btn_back.clicked.connect(lambda: self.stacked_widget.setCurrentIndex(0))
         btn_row.addWidget(btn_csv)
         btn_row.addWidget(btn_back)
@@ -2052,8 +1990,8 @@ class MainWindow(QMainWindow):
     def setup_registry_screen(self):
         screen = QWidget()
         root = QVBoxLayout(screen)
-        root.setContentsMargins(24, 18, 24, 18)
-        root.setSpacing(14)
+        root.setContentsMargins(12, 8, 12, 8)
+        root.setSpacing(8)
 
         hdr = QLabel("🗄  DRUG BATCH REGISTRY & TEMPLATES")
         hdr.setProperty("role", "header")
@@ -2064,8 +2002,8 @@ class MainWindow(QMainWindow):
         # Tab A: Enrolled Drug Batches
         t_batches = QWidget()
         bl = QVBoxLayout(t_batches)
-        bl.setContentsMargins(14, 14, 14, 14)
-        bl.setSpacing(12)
+        bl.setContentsMargins(8, 8, 8, 8)
+        bl.setSpacing(7)
 
         self.registry_table = QTableWidget()
         self.registry_table.setColumnCount(5)
@@ -2074,11 +2012,11 @@ class MainWindow(QMainWindow):
         self.registry_table.horizontalHeader().setStretchLastSection(True)
         self.registry_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.registry_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.registry_table.setFont(QFont("Segoe UI", 12))
+        self.registry_table.setFont(QFont("Segoe UI", 8))
         bl.addWidget(self.registry_table, stretch=1)
 
         b_btns = QHBoxLayout()
-        b_btns.setSpacing(10)
+        b_btns.setSpacing(5)
         btn_add_b = QPushButton("+ Add Batch")
         btn_add_b.clicked.connect(self.add_registry_batch_dialog)
         btn_imp_b = QPushButton("📥 Import CSV")
@@ -2088,7 +2026,7 @@ class MainWindow(QMainWindow):
         btn_del_b.setProperty("role", "danger")
         btn_del_b.clicked.connect(self.delete_selected_batch)
         for b in (btn_add_b, btn_imp_b, btn_del_b):
-            b.setMinimumHeight(48)
+            b.setMinimumHeight(28)
             b_btns.addWidget(b)
         bl.addLayout(b_btns)
         tabs.addTab(t_batches, "Batch Registry")
@@ -2096,8 +2034,8 @@ class MainWindow(QMainWindow):
         # Tab B: Authentic Reference Packaging Images
         t_refs = QWidget()
         rl = QVBoxLayout(t_refs)
-        rl.setContentsMargins(14, 14, 14, 14)
-        rl.setSpacing(12)
+        rl.setContentsMargins(8, 8, 8, 8)
+        rl.setSpacing(7)
 
         self.ref_table = QTableWidget()
         self.ref_table.setColumnCount(4)
@@ -2106,18 +2044,18 @@ class MainWindow(QMainWindow):
         self.ref_table.horizontalHeader().setStretchLastSection(True)
         self.ref_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.ref_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.ref_table.setFont(QFont("Segoe UI", 12))
+        self.ref_table.setFont(QFont("Segoe UI", 8))
         rl.addWidget(self.ref_table, stretch=1)
 
         r_btns = QHBoxLayout()
-        r_btns.setSpacing(10)
+        r_btns.setSpacing(5)
         btn_add_r = QPushButton("📌 Enroll File")
         btn_add_r.clicked.connect(self.enroll_reference_from_file)
         btn_del_r = QPushButton("🗑 Delete Ref")
         btn_del_r.setProperty("role", "danger")
         btn_del_r.clicked.connect(self.delete_selected_reference)
         for b in (btn_add_r, btn_del_r):
-            b.setMinimumHeight(48)
+            b.setMinimumHeight(28)
             r_btns.addWidget(b)
         rl.addLayout(r_btns)
         tabs.addTab(t_refs, "Ref Templates")
@@ -2126,7 +2064,7 @@ class MainWindow(QMainWindow):
 
         btn_back = QPushButton("← Back to Scanner")
         btn_back.setProperty("role", "secondary")
-        btn_back.setMinimumHeight(48)
+        btn_back.setMinimumHeight(32)
         btn_back.clicked.connect(lambda: self.stacked_widget.setCurrentIndex(0))
         root.addWidget(btn_back)
 
@@ -2147,7 +2085,7 @@ class MainWindow(QMainWindow):
 
     def update_preview(self, image: QImage) -> None:
         pw, ph = max(1, self.preview_label.width()), max(1, self.preview_label.height())
-        scaled = image.scaled(pw, ph, Qt.AspectRatioMode.KeepAspectRatio,
+        scaled = image.scaled(pw, ph, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                               Qt.TransformationMode.SmoothTransformation)
         self.preview_label.setPixmap(QPixmap.fromImage(scaled))
 
@@ -2256,7 +2194,7 @@ class MainWindow(QMainWindow):
 
     def process_result(self, result: Dict[str, Any]) -> None:
         self.scan_button.setEnabled(True)
-        self.scan_button.setText("▶  START INSPECTION")
+        self.scan_button.setText("▶  5-POINT SCAN")
         self._auto_scan_armed = True  # re-arm HAL auto-scan for next item
 
         if "error" in result:
@@ -2276,26 +2214,21 @@ class MainWindow(QMainWindow):
 
         # Verdict banner
         verdict = result.get("overall_verdict", "INSPECTION COMPLETE")
+        color   = result.get("verdict_color", SUCCESS_GREEN)
         decision = result.get("decision_code", "GENUINE")
-        if decision == "GENUINE":
-            color = SUCCESS_GREEN
-        elif decision in ("COUNTERFEIT", "MISMATCH_FRAUD", "TAMPERED", "RECALLED"):
-            color = WARNING_RED
-        else:
-            color = result.get("verdict_color", ALERT_AMBER)
-        fg = "#08111F" if color in (SUCCESS_GREEN, ALERT_AMBER, NEON_BLUE, "#2ECC71", "#F39C12") else "#FFFFFF"
+        fg = "#000000" if color in (SUCCESS_GREEN, ALERT_AMBER, NEON_BLUE, "#2ECC71", "#F39C12") else "#FFFFFF"
         self.result_verdict.setText(verdict)
         self.result_verdict.setStyleSheet(
             f"background-color: {color}; color: {fg}; font-weight: bold; "
-            f"border: 2px solid {color}; border-radius: 12px; padding: 14px 20px; font-size: 22pt;"
+            f"border-radius: 7px; padding: 4px; font-size: 10.5pt;"
         )
 
         # Guidance strip
         g_color = SUCCESS_GREEN if decision == "GENUINE" else (ALERT_AMBER if decision in ("PARTIAL_VERIFIED", "EXPIRED") else WARNING_RED)
         self.guidance_label.setText(result.get("pharmacist_guidance", ""))
         self.guidance_label.setStyleSheet(
-            f"border: 1px solid {g_color}; border-radius: 9px; padding: 10px 14px; "
-            f"color: {g_color}; font-size: 13pt;"
+            f"border: 1px solid {g_color}; border-radius: 5px; padding: 3px 7px; "
+            f"color: {g_color}; font-size: 8pt;"
         )
 
         # Annotated photo with clamped real boxes
@@ -2317,9 +2250,9 @@ class MainWindow(QMainWindow):
                 painter.setPen(QPen(QColor(box_color), 2))
                 painter.drawRect(x1, y1, x2 - x1, y2 - y1)
                 tag_y = max(14, y1)
-                painter.fillRect(x1, tag_y - 14, min(iw - x1, len(cls_label) * 7 + 8), 14, QColor("#08111F"))
+                painter.fillRect(x1, tag_y - 14, min(iw - x1, len(cls_label) * 7 + 8), 14, QColor("#000000"))
                 painter.setPen(QColor(box_color))
-                painter.setFont(QFont("Arial", 11, QFont.Weight.Bold))
+                painter.setFont(QFont("Arial", 7, QFont.Weight.Bold))
                 painter.drawText(x1 + 3, tag_y - 3, cls_label)
             painter.end()
 
@@ -2348,7 +2281,7 @@ class MainWindow(QMainWindow):
             btn.setText(f"{icon} {stitle} [{st}] {summary}")
             btn.setStyleSheet(
                 f"text-align: left; color: {col}; background-color: transparent; "
-                f"border: 1px solid {col}; border-radius: 9px; padding: 10px 14px; font-size: 12pt;"
+                f"border: 1px solid {col}; border-radius: 4px; padding: 3px 6px; font-size: 7.5pt;"
             )
 
         # Real audio feedback
@@ -2377,12 +2310,11 @@ class MainWindow(QMainWindow):
             return
         dlg = QDialog(self)
         dlg.setWindowTitle(data.get("pillar", pillar_key))
-        dlg.resize(min(900, max(620, int(self.width() * 0.7))),
-                   min(700, max(420, int(self.height() * 0.7))))
+        dlg.resize(410, 250)
         vl = QVBoxLayout(dlg)
         te = QTextEdit()
         te.setReadOnly(True)
-        te.setFont(QFont("Consolas", 12))
+        te.setFont(QFont("Consolas", 8))
         display = {k: v for k, v in data.items() if k != "workflow_outputs"}
         te.setPlainText(json.dumps(display, indent=2, ensure_ascii=False))
         vl.addWidget(te)
@@ -2530,7 +2462,7 @@ class MainWindow(QMainWindow):
             btn = QPushButton(f"{icon}  {v[:30]}   ({conf:.0f}%)\n     {ts}{fb_tag}")
             btn.setStyleSheet(
                 f"text-align: left; color: {color}; background-color: transparent; "
-                f"border: 1px solid {color}; border-radius: 10px; padding: 12px 16px; font-size: 12pt;"
+                f"border: 1px solid {color}; border-radius: 6px; padding: 7px 10px; font-size: 8pt;"
             )
             btn.clicked.connect(lambda _=False, row=rec: self.show_history_record_detail(row))
             self.history_layout.addWidget(btn)
@@ -2538,12 +2470,11 @@ class MainWindow(QMainWindow):
     def show_history_record_detail(self, rec: Dict[str, Any]) -> None:
         dlg = QDialog(self)
         dlg.setWindowTitle(f"Inspection #{rec.get('id')} — Audit Record")
-        dlg.resize(min(900, max(620, int(self.width() * 0.7))),
-                   min(700, max(420, int(self.height() * 0.7))))
+        dlg.resize(430, 270)
         vl = QVBoxLayout(dlg)
         te = QTextEdit()
         te.setReadOnly(True)
-        te.setFont(QFont("Consolas", 12))
+        te.setFont(QFont("Consolas", 8))
 
         lines = [
             f"Timestamp : {rec.get('timestamp')}",
