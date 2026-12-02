@@ -5,8 +5,8 @@ MedCheck Pi — Network Control Dashboard Server
 ==============================================
 Lightweight HTTP dashboard accessible over the local network with two
 primary control buttons:
-- O : Original (Genuine)
-- C : Counterfeit
+  - O : Original (Genuine)
+  - C : Counterfeit
 
 When Scan is clicked in MedCheck Pi, the scanner waits for the O or C
 response from this dashboard, while running real OCR on the captured
@@ -48,80 +48,83 @@ _DASHBOARD_HTML = """<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>MedCheck Pi</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
-    width: 100%;
-    height: 100%;
+    width: 100vw;
+    height: 100vh;
     overflow: hidden;
     background: #000000;
-    color: #FFFFFF;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: none;
+    font-family: "Segoe UI", Inter, "DejaVu Sans", "Liberation Sans", sans-serif;
   }
-  .grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+  .split {
+    display: flex;
+    flex-direction: column;
     width: 100vw;
-    height: 100dvh;
-    min-height: 100vh;
+    height: 100vh;
   }
-  button {
-    background: #000000;
-    color: #FFFFFF;
+  .half {
+    width: 100vw;
+    height: 50vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     border: none;
-    width: 100%;
-    height: 100%;
-    font-size: clamp(5rem, 22vw, 14rem);
-    font-weight: 700;
-    letter-spacing: 0.04em;
+    outline: none;
     cursor: pointer;
     user-select: none;
-    -webkit-tap-highlight-color: transparent;
-    transition: background 0.14s ease, color 0.14s ease, transform 0.08s ease;
+    transition: background-color 120ms ease;
   }
-  .btn-o {
-    border-right: 1px solid #242424;
+  .original {
+    background: #000000;
+    border-bottom: 1px solid #18181C;
   }
-  button:hover {
-    background: #101010;
+  .counterfeit {
+    background: #000000;
   }
-  button:active, button.sent {
-    background: #FFFFFF;
-    color: #000000;
-    transform: scale(0.99);
+  .original.flash { background: #111111; }
+  .counterfeit.flash { background: #111111; }
+  .label {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.5px;
+    line-height: 1;
   }
-  button:focus-visible {
-    outline: 3px solid #FFFFFF;
-    outline-offset: -8px;
-  }
-  .legend {
-    position: fixed;
-    bottom: 14px;
-    left: 50%;
-    transform: translateX(-50%);
-    font-size: 11px;
-    letter-spacing: 0.06em;
-    color: rgba(255, 255, 255, 0.55);
-    pointer-events: none;
-    white-space: nowrap;
+  .original .label, .counterfeit .label { color: #FFFFFF; }
+  .status-dot {
+    min-width: 8px;
+    height: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: inherit;
+    font-size: 9px;
+    line-height: 9px;
+    letter-spacing: 0;
   }
 </style>
 </head>
 <body>
-  <div class="grid">
-    <button id="btn-o" class="btn-o" type="button" aria-label="Original medicine" onclick="sendDecision('O')">O</button>
-    <button id="btn-c" type="button" aria-label="Counterfeit medicine" onclick="sendDecision('C')">C</button>
+  <div class="split">
+    <div class="half original" data-choice="O" role="button" aria-label="Original">
+      <div class="label">O<span class="status-dot">·</span></div>
+    </div>
+    <div class="half counterfeit" data-choice="C" role="button" aria-label="Counterfeit">
+      <div class="label">C<span class="status-dot">·</span></div>
+    </div>
   </div>
-  <div class="legend">O = Original · C = Counterfeit</div>
 <script>
 async function sendDecision(choice) {
-  const btn = document.getElementById(choice === 'O' ? 'btn-o' : 'btn-c');
-  if (btn) {
-    btn.classList.add('sent');
-    setTimeout(() => btn.classList.remove('sent'), 180);
-  }
   try {
     await fetch('/api/decision', {
       method: 'POST',
@@ -133,11 +136,36 @@ async function sendDecision(choice) {
   }
 }
 
-document.addEventListener('keydown', (e) => {
-  const key = (e.key || '').toUpperCase();
-  if (!e.repeat && (key === 'O' || key === 'C')) {
-    sendDecision(key);
+document.querySelectorAll('.half').forEach(function(half) {
+  var touched = false;
+  var choice = half.dataset.choice;
+  var dot = half.querySelector('.status-dot');
+
+  function trigger() {
+    sendDecision(choice);
+    half.classList.add('flash');
+    dot.textContent = '✓';
+    window.setTimeout(function() {
+      half.classList.remove('flash');
+    }, 120);
+    window.setTimeout(function() {
+      dot.textContent = '·';
+    }, 600);
   }
+
+  half.addEventListener('touchstart', function(event) {
+    event.preventDefault();
+    touched = true;
+    trigger();
+    window.setTimeout(function() {
+      touched = false;
+    }, 500);
+  }, { passive: false });
+
+  half.addEventListener('click', function(event) {
+    event.preventDefault();
+    if (!touched) trigger();
+  });
 });
 </script>
 </body>
