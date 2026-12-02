@@ -102,7 +102,7 @@ except ImportError:
     SERIAL_AVAILABLE = False
 
 from config import (
-    BUZZER_PIN, UV_LED_PIN, WHITE_LED_PIN,
+    BUZZER_PIN, UV_LED_PIN, WHITE_LED_PIN, SCREEN_WIDTH, SCREEN_HEIGHT,
     DB_PATH, UV_FLASH_DURATION_MS, LORA_SERIAL_PORT,
     DASHBOARD_HOST, DASHBOARD_PORT,
 )
@@ -159,8 +159,8 @@ def build_stylesheet(theme_name: str) -> str:
     QMainWindow, QWidget, QDialog {{
         background-color: {t['bg']};
         color: {t['text']};
-        font-family: 'Segoe UI', 'Ubuntu', sans-serif;
-        font-size: 12pt;
+        font-family: "Segoe UI", "Inter", "DejaVu Sans", "Liberation Sans", sans-serif;
+        font-size: 10pt;
     }}
     QScrollArea, QScrollArea > QWidget > QWidget {{
         background-color: transparent;
@@ -187,9 +187,9 @@ def build_stylesheet(theme_name: str) -> str:
         color: #FFFFFF;
         border: 1px solid {t['accent']};
         border-radius: 10px;
-        padding: 10px 18px;
+        padding: 6px 12px;
         font-weight: 600;
-        font-size: 12pt;
+        font-size: 13px;
     }}
     QPushButton:hover {{
         background-color: {t['btn_hover']};
@@ -209,9 +209,10 @@ def build_stylesheet(theme_name: str) -> str:
         color: {t['text']};
         border: 1px solid {t['border']};
         border-radius: 10px;
-        font-size: 11pt;
+        font-size: 13px;
         font-weight: 600;
-        padding: 8px 12px;
+        letter-spacing: 0.3px;
+        padding: 4px 8px;
     }}
     QPushButton[role="nav"]:hover {{
         border-color: {t['accent']};
@@ -222,9 +223,10 @@ def build_stylesheet(theme_name: str) -> str:
         color: #FFFFFF;
         border: 2px solid {t['accent']};
         border-radius: 12px;
-        font-size: 16pt;
-        font-weight: bold;
-        padding: 12px 24px;
+        font-size: 15px;
+        font-weight: 800;
+        letter-spacing: 0.8px;
+        padding: 8px 12px;
     }}
     QPushButton[role="scan"]:hover {{ background-color: {t['btn_hover']}; }}
     QPushButton[role="secondary"] {{
@@ -245,8 +247,9 @@ def build_stylesheet(theme_name: str) -> str:
     QLabel {{ color: {t['text']}; background: transparent; }}
     QLabel[role="header"] {{
         color: {t['accent']};
-        font-size: 17pt;
-        font-weight: bold;
+        font-size: 19px;
+        font-weight: 800;
+        letter-spacing: 1.5px;
     }}
     QLabel[role="muted"] {{
         color: {t['muted']};
@@ -355,17 +358,18 @@ def build_stylesheet(theme_name: str) -> str:
 def make_badge(text: str, color: str, theme: str = "dark") -> QLabel:
     bg = THEMES[theme]["panel"]
     lbl = QLabel(text)
-    lbl.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
+    lbl.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
     lbl.setStyleSheet(
         f"color: {color}; background-color: {bg}; border: 1px solid {color}; "
-        f"border-radius: 7px; padding: 6px 12px;"
+        f"border-radius: 14px; padding: 0px 10px;"
     )
     lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    lbl.setFixedHeight(28)
     return lbl
 
 
 def make_nav_button(emoji: str, label: str) -> QPushButton:
-    btn = QPushButton(f"{emoji}\n{label}")
+    btn = QPushButton(f"{emoji} {label}")
     btn.setProperty("role", "nav")
     btn.setMinimumHeight(60)
     btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -1199,7 +1203,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Medcheck Pi — Counterfeit Medicine Detector")
-        self.setFixedSize(SCREEN_WIDTH, SCREEN_HEIGHT)
+        self.resize(max(SCREEN_WIDTH, 960), max(SCREEN_HEIGHT, 720))
 
         # Core managers & real verification engine
         self.settings        = AppSettings()
@@ -1332,15 +1336,19 @@ class MainWindow(QMainWindow):
     def setup_main_screen(self):
         screen = QWidget()
         root = QVBoxLayout(screen)
-        root.setContentsMargins(10, 8, 10, 8)
-        root.setSpacing(7)
-        self.check_labels: Dict[str, QLabel] = {}
+        root.setContentsMargins(12, 12, 12, 12)
+        root.setSpacing(10)
 
-        # Minimal status header; all navigation and actions stay in the bottom bars.
+        # Top bar: status group on the left and navigation group on the right.
         hdr = QHBoxLayout()
-        hdr.setSpacing(12)
+        hdr.setContentsMargins(0, 0, 0, 0)
+        hdr.setSpacing(8)
+        hdr.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+
         title = QLabel("⚕ MEDCHECK PI")
         title.setProperty("role", "header")
+        title.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        title.setContentsMargins(0, 0, 8, 0)
 
         self.backend_badge = make_badge("", NEON_BLUE)
         self.cam_badge = make_badge("NO CAM", ALERT_AMBER)
@@ -1351,75 +1359,111 @@ class MainWindow(QMainWindow):
         hdr.addWidget(self.backend_badge)
         hdr.addWidget(self.cam_badge)
         hdr.addWidget(self.network_indicator)
+        hdr.addSpacing(10)
+
+        nav = QHBoxLayout()
+        nav.setContentsMargins(0, 0, 0, 0)
+        nav.setSpacing(8)
+        nav.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        nav_items = [
+            ("🕐 History", lambda: (self.refresh_history(), self.stacked_widget.setCurrentIndex(4))),
+            ("📦 Batch", lambda: self.stacked_widget.setCurrentIndex(2)),
+            ("📊 Stats", lambda: (self.update_statistics(), self.stacked_widget.setCurrentIndex(7))),
+            ("🗄 Registry", lambda: (self.refresh_registry_views(), self.stacked_widget.setCurrentIndex(8))),
+            ("⚙ Settings", lambda: self.stacked_widget.setCurrentIndex(3)),
+        ]
+        for label, slot in nav_items:
+            b = QPushButton(label)
+            b.setProperty("role", "nav")
+            b.setFixedSize(96, 40)
+            b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            b.clicked.connect(slot)
+            nav.addWidget(b)
+        btn_help = QPushButton("?")
+        btn_help.setProperty("role", "nav")
+        btn_help.setFixedSize(40, 40)
+        btn_help.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        btn_help.clicked.connect(lambda: self.stacked_widget.setCurrentIndex(6))
+        nav.addWidget(btn_help)
+        hdr.addLayout(nav)
         root.addLayout(hdr)
 
-        self.btn_uv_pair = QPushButton("🔆 +UV")
-        self.btn_uv_pair.setProperty("role", "secondary")
-        self.btn_uv_pair.setMinimumHeight(44)
-        self.btn_uv_pair.setToolTip("Optional: attach a 365nm UV frame photo")
-        self.btn_uv_pair.clicked.connect(self.load_uv_frame_dialog)
+        cockpit = QHBoxLayout()
+        cockpit.setContentsMargins(0, 0, 0, 0)
+        cockpit.setSpacing(10)
 
-        # Preview card
         cam_card = QFrame()
         cam_card.setObjectName("cameraPreviewCard")
         cam_card.setProperty("card", True)
+        cam_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        cam_card.setStyleSheet(
+            "background-color: #000000; border: 1px solid #26262B; border-radius: 7px;"
+        )
         cam_layout = QVBoxLayout(cam_card)
-        cam_layout.setContentsMargins(5, 5, 5, 5)
+        cam_layout.setContentsMargins(0, 0, 0, 0)
 
-        self.preview_label = QLabel("No Camera Connected\nTap 📂 Image below to load a real packaging photo")
+        self.preview_label = QLabel("No Camera Connected\nTap Image to load a real packaging photo")
         self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_label.setWordWrap(True)
-        self.preview_label.setStyleSheet("color: #B8C7D9; font-size: 8.5pt; border: none;")
+        self.preview_label.setStyleSheet(
+            "color: #B8C7D9; background: #000000; font-size: 10pt; border: none;"
+        )
         self.preview_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         cam_layout.addWidget(self.preview_label)
-        root.addWidget(cam_card, stretch=1)
+        cockpit.addWidget(cam_card, 1)
 
-        # Primary action row
-        act = QHBoxLayout()
-        act.setSpacing(12)
-        self.scan_button = QPushButton("▶  5-POINT SCAN")
+        right = QVBoxLayout()
+        right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(10)
+
+        self.scan_button = QPushButton("▶ 5-POINT SCAN")
         self.scan_button.setProperty("role", "scan")
-        self.scan_button.setMinimumHeight(44)
+        self.scan_button.setFixedHeight(76)
+        self.scan_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.scan_button.clicked.connect(self.start_scan)
+        right.addWidget(self.scan_button)
+
+        self.btn_uv_pair = QPushButton("🔆 + UV")
+        self.btn_uv_pair.setProperty("role", "secondary")
+        self.btn_uv_pair.setFixedHeight(48)
+        self.btn_uv_pair.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.btn_uv_pair.setToolTip("Optional: attach a 365nm UV frame photo")
+        self.btn_uv_pair.clicked.connect(self.load_uv_frame_dialog)
+        right.addWidget(self.btn_uv_pair)
 
         self.btn_load_img = QPushButton("📂 Image")
         self.btn_load_img.setProperty("role", "secondary")
-        self.btn_load_img.setMinimumHeight(44)
+        self.btn_load_img.setFixedHeight(48)
+        self.btn_load_img.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.btn_load_img.clicked.connect(self.load_packaging_image_dialog)
-
-        self.btn_live_cam = QPushButton("📷 Live")
-        self.btn_live_cam.setProperty("role", "secondary")
-        self.btn_live_cam.setMinimumHeight(44)
-        self.btn_live_cam.setToolTip("Return to live camera feed")
-        self.btn_live_cam.clicked.connect(self.camera_thread.clear_loaded_images)
-        self.btn_live_cam.hide()
+        right.addWidget(self.btn_load_img)
 
         self.btn_enroll_ref = QPushButton("📌 Ref")
         self.btn_enroll_ref.setProperty("role", "secondary")
-        self.btn_enroll_ref.setMinimumHeight(44)
+        self.btn_enroll_ref.setFixedHeight(48)
+        self.btn_enroll_ref.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.btn_enroll_ref.setToolTip("Enroll current genuine image as packaging reference template")
         self.btn_enroll_ref.clicked.connect(self.enroll_current_reference)
+        right.addWidget(self.btn_enroll_ref)
 
-        act.addWidget(self.scan_button, stretch=3)
-        for button in (self.btn_load_img, self.btn_live_cam, self.btn_enroll_ref, self.btn_uv_pair):
-            act.addWidget(button, stretch=1)
-        root.addLayout(act)
+        self.btn_live_cam = QPushButton("📷 Live")
+        self.btn_live_cam.setProperty("role", "secondary")
+        self.btn_live_cam.setFixedHeight(48)
+        self.btn_live_cam.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.btn_live_cam.setToolTip("Return to live camera feed")
+        self.btn_live_cam.clicked.connect(self.camera_thread.clear_loaded_images)
+        self.btn_live_cam.hide()
+        right.addWidget(self.btn_live_cam)
 
-        # Bottom navigation bar
-        nav = QHBoxLayout()
-        nav.setSpacing(10)
-        for emoji, label, slot in [
-            ("🕐", "History",  lambda: (self.refresh_history(), self.stacked_widget.setCurrentIndex(4))),
-            ("📦", "Batch",    lambda: self.stacked_widget.setCurrentIndex(2)),
-            ("📊", "Stats",    lambda: (self.update_statistics(), self.stacked_widget.setCurrentIndex(7))),
-            ("🗄", "Registry", lambda: (self.refresh_registry_views(), self.stacked_widget.setCurrentIndex(8))),
-            ("⚙",  "Settings", lambda: self.stacked_widget.setCurrentIndex(3)),
-            ("📖", "Help",     lambda: self.stacked_widget.setCurrentIndex(6)),
-        ]:
-            b = make_nav_button(emoji, label)
-            b.clicked.connect(slot)
-            nav.addWidget(b)
-        root.addLayout(nav)
+        right.addStretch(1)
+        right_widget = QWidget()
+        right_widget.setLayout(right)
+        right_widget.setFixedWidth(250)
+        right_widget.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
+        cockpit.addWidget(right_widget)
+
+        root.addLayout(cockpit, 1)
+        self.check_labels: Dict[str, QLabel] = {}
 
         self.stacked_widget.addWidget(screen)
 
@@ -2129,7 +2173,7 @@ class MainWindow(QMainWindow):
 
     def update_preview(self, image: QImage) -> None:
         pw, ph = max(1, self.preview_label.width()), max(1, self.preview_label.height())
-        scaled = image.scaled(pw, ph, Qt.AspectRatioMode.KeepAspectRatio,
+        scaled = image.scaled(pw, ph, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                               Qt.TransformationMode.SmoothTransformation)
         self.preview_label.setPixmap(QPixmap.fromImage(scaled))
 
@@ -2882,7 +2926,7 @@ def main():
     settings = AppSettings()
     app.setStyleSheet(build_stylesheet(settings.get_theme()))
     window = MainWindow()
-    window.show()
+    window.showMaximized()
     sys.exit(app.exec())
 
 
